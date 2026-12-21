@@ -27,10 +27,8 @@ def _write(path: Path, text: str) -> None:
 
 class CuratorWorkflowTest(unittest.TestCase):
     def setUp(self):
-        # App権限不足で未配置の間は docs/proposed-workflows/ 側を検証する
+        # 本番 workflow が .github/workflows/curator.yml に配置済み。
         path = REPO_ROOT / ".github/workflows/curator.yml"
-        if "curator-fallback" in path.read_text(encoding="utf-8"):
-            path = REPO_ROOT / "docs/proposed-workflows/curator.yml"
         self.text = path.read_text(encoding="utf-8")
         self.data = load_yaml(path)
 

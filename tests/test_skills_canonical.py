@@ -62,15 +62,21 @@ class TestSkillsCanonical(unittest.TestCase):
 
     def test_real_repo_measured_state(self):
         result = csd.check(REPO_ROOT)
-        self.assertEqual(result["skills_count"], 23)
+        self.assertEqual(result["skills_count"], 25)
         self.assertEqual(result["skills_missing_skill_md"], [])
         self.assertEqual(result["skills_missing_skill_yaml"], [])
-        self.assertEqual(result["tools_dist_skills"], ["last30days"])
+        self.assertEqual(result["tools_dist_skills"], [])
         self.assertEqual(result["undeclared_duplicate_groups"], [])
         self.assertEqual(result["declared_pairs"][0]["status"],
                          "identical")
-        self.assertEqual(result["managed"]["only_in_skill_yaml"],
-                         ["agent_liaison_email", "local_transit_in_trip"])
+        # public には config/brain.yaml（instance 側）が無いため認可リストは空。
+        # skill.yaml 側の managed: true 表明がそのまま差分として報告される。
+        self.assertEqual(result["managed"]["only_in_skill_yaml"], [
+            "agent_liaison_email", "ambiguous_question_disambiguation",
+            "claim_source_verification", "delegated_acceptance_verification",
+            "free_tier_quota_budgeting", "live_status_verification",
+            "local_transit_in_trip", "paste_ready_agent_handoff",
+            "resumable_save_design", "timetable_first_local_transit"])
         self.assertEqual(result["managed"]["only_in_brain"], [])
         self.assertEqual(csd.main(["--repo", str(REPO_ROOT)]), 0)
         self.assertEqual(

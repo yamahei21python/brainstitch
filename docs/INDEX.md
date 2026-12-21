@@ -27,7 +27,7 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 | 文書 | 内容 |
 |---|---|
 | [COMPOSITION.md](COMPOSITION.md) | 構成比較と最適構成案（2026-12-20） |
-| [INTEGRATION-2026-12-20.md](INTEGRATION-2026-12-20.md) | 統合で取り込んだもの・捨てたものの記録 |
+| `docs/INTEGRATION-2026-12-20.md`（非公開） | 統合で取り込んだもの・捨てたものの記録（実名を含むため公開ツリーには未同梱） |
 | [IMPORT-CLEANUP-2026-12-20.md](IMPORT-CLEANUP-2026-12-20.md) | import/ 整理で削除したファイルと移動先の記録 |
 
 ## 実施記録ルールの一本化案

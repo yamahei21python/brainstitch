@@ -55,14 +55,13 @@ class TestSkeleton(unittest.TestCase):
     def test_real_template_satisfies_skeleton(self):
         self.assertEqual(check_skeleton.check_template(REPO_ROOT), [])
 
-    def test_real_repo_agents_known_missing(self):
-        # 実測固定: 不足が増減したら骨格判断の見直しとして気づける
-        result = check_skeleton.check_repo(REPO_ROOT)
-        self.assertEqual(set(result), {"MacMuse", "OPPOMuse", "XMuse"})
-        self.assertEqual(sum(len(v) for v in result.values()), 11)
-        self.assertIn("AGENTS.overlay.md", result["XMuse"])
-        self.assertIn("config/skills.yaml", result["MacMuse"])
-        self.assertIn("alignment/SUMMARY.source.md", result["OPPOMuse"])
+    def test_real_repo_has_no_instance_agents(self):
+        # public リポジトリはコード・テンプレートのみ。instance の agents/ は
+        # 各自の private 側に置く。サンプル instance は骨格を満たす。
+        self.assertEqual(check_skeleton.check_repo(REPO_ROOT), {})
+        sample_agent = (REPO_ROOT / "fixtures" / "sample-instance"
+                        / "agents" / "example-agent")
+        self.assertEqual(check_skeleton.check_agent(sample_agent), [])
 
 
 if __name__ == "__main__":

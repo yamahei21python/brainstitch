@@ -1,0 +1,5 @@
+name: "pi_opencode_delegation"
+title: "Pi opencode Delegation"
+description: "Delegate implementation drafts, research notes, and shell work to opencode on a Raspberry Pi over SSH using free models, launching jobs detached and polling logs for results."
+category: "Coding and automation"
+include_in_prompt: true

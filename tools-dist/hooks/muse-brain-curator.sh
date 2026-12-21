@@ -53,7 +53,7 @@ mb_require() {
     [ -n "${!_k:-}" ] || _missing="$_missing $_k"
   done
   if [ -n "$_missing" ]; then
-    wake "muse-brain hook設定不足:$_missing（agent.envを確認）" \
+    wake "muse-brain hook設定不足:${_missing}（agent.envを確認）" \
       "{\"missing\": \"$_missing\"}"
     exit 0
   fi

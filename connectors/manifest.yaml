@@ -28,8 +28,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.apify/CONNECTOR.md
-    sha256: 384a9fa7c19d65b586c84697707880a4c328c4a6829417b7330061d638a5d62c
-    bytes: 3891
+    sha256: 2422c8212d33116d30f586345aeb332a645067162821b2d0a62b0679f07920d3
+    bytes: 3882
   helpers:
   - path: tools-dist/connectors/custom.apify/bin/apify_api.py
     sha256: 2b6955cd3ee05170f43f682ebf42fb1b48ad0bf73bf5b616c813c79a62cf939b
@@ -38,8 +38,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.blockscout/CONNECTOR.md
-    sha256: 94276765d75f5200e888f2bf19e8c4545170a7363404dd718cc9a0e46f3bbfd8
-    bytes: 3970
+    sha256: f85a6e001ad0ec907dc8a96e5505050846111d3c9d7430aca8a9b4b8534ed4f7
+    bytes: 3961
   helpers:
   - path: tools-dist/connectors/custom.blockscout/bin/blockscout_api.py
     sha256: d6c68716b641eaf66594319fa7f7aa24945cc03faf512b0008f51e3e06a66c8f
@@ -48,8 +48,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.chainbase/CONNECTOR.md
-    sha256: f8ba29079a8c57f48489063262d2efc0f83c4c7f9647698348746f1dcdf4b240
-    bytes: 4040
+    sha256: 1c28a138cd5f045ffc632f1d962e662a374c58127d7dfa873cb46fc3b9393186
+    bytes: 4031
   helpers:
   - path: tools-dist/connectors/custom.chainbase/bin/chainbase_api.py
     sha256: ba37ffe34aa5a4cc24c19f72f86a63d4ab3a116b144168ca373705fc7fcc3c8b
@@ -68,8 +68,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.cloudflare/CONNECTOR.md
-    sha256: a6f4d69e227f1c51776969a73bb3e263280fc7325a94b1afa367d37a63245b2d
-    bytes: 4267
+    sha256: ff052bbb6bb3300e95f9565be908d538348a970116daec848a4ab320a61059fa
+    bytes: 4272
   helpers:
   - path: tools-dist/connectors/custom.cloudflare/bin/cloudflare_api.py
     sha256: 1cd0028ed282d96cc1d089c70a086457ad4485734035087f69a63508d563a66d
@@ -88,8 +88,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.drpc/CONNECTOR.md
-    sha256: f5d59e12d0592fdbccbcd7c208589cd1d2ce6dc6cb614b77849d0b30a98e496e
-    bytes: 3885
+    sha256: c9644d2daa6892993c111613fd33720cef872565c80cda312933e8f094e21197
+    bytes: 3876
   helpers:
   - path: tools-dist/connectors/custom.drpc/bin/drpc_rpc.py
     sha256: 1dbe9b2552e2dd916d9369c20b164bb3defd205d24a91a22018e8938b78cf494
@@ -108,15 +108,15 @@ connectors:
   status: doc-only
   doc:
     path: connectors/custom.estama-r2/CONNECTOR.md
-    sha256: bea2734f80ea90f8d281d93a38fdf338e4403a2f42ca79478a2954e067f96919
-    bytes: 3648
+    sha256: 4922e5b2ffd74c4a8972e869676e7b30b51561ee314ee159da9e88d963da4429
+    bytes: 3663
   helpers: []
 - name: custom.estat
   status: both
   doc:
     path: connectors/custom.estat/CONNECTOR.md
-    sha256: 09e003973f35213021db9782606348fcefaf0615b7b18603a9b58bc13e9d5652
-    bytes: 5774
+    sha256: 7bc154fd53f9ac905c7dcc0e5ef43c9e94ac559c1ab25fe777722576b5aed88b
+    bytes: 5750
   helpers:
   - path: tools-dist/connectors/custom.estat/bin/estat_api.py
     sha256: d4046f3ed47c6f4b6f0b34888eb7e32c47432ba7f7da6a0593cc885994e4732d
@@ -125,8 +125,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.exa/CONNECTOR.md
-    sha256: 4e6dc9cebf19211704193f6d87b84aa7dafd2bc2698d4b60405866d5fd4c1c29
-    bytes: 5445
+    sha256: 6d9cefddf62dec1ab47024b4b43445dd0e282101413eab01d938fad64faebd2c
+    bytes: 5436
   helpers:
   - path: tools-dist/connectors/custom.exa/bin/client.py
     sha256: 2c5b254dfd4aae7979ebdbdfea1dbe44a4fdd11671caf6d4f398d5bfaca52b22
@@ -138,8 +138,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.firecrawl/CONNECTOR.md
-    sha256: d035a646960fbec13907422d9558773a5ec78b27d4bde393e15ba63ec27b9e15
-    bytes: 5134
+    sha256: fad530d8bc23200b3374e63d178dd89dc4874893a2db05d5b73059ec1dd990a3
+    bytes: 5125
   helpers:
   - path: tools-dist/connectors/custom.firecrawl/bin/client.py
     sha256: f2ca20d5236c4b42b1023122297b2a0998b2d7e0df5e7ce5b3781984d51c1bcc
@@ -170,18 +170,18 @@ connectors:
   status: both
   doc:
     path: connectors/custom.github-agy/CONNECTOR.md
-    sha256: ae886314e5b6fb689e4dcc572bcd77608e82d116e01a4e82635d1f34a7899a48
-    bytes: 4327
+    sha256: 72c12798b29f8aea6b2bef6adfd92207129ba131f62fd136de338d0e4b2380ff
+    bytes: 4332
   helpers:
   - path: tools-dist/connectors/custom.github-agy/bin/github_agy.py
-    sha256: 258aaf74ec0bb21cde02a250ec7c983e1c4445ecfc0924f45017103bef937c5c
-    bytes: 5425
+    sha256: 9f55f29f85558e0517c91746f11ea2acddf182b4306d1710e86fe4d42f96830f
+    bytes: 5430
 - name: custom.github-cli
   status: both
   doc:
     path: connectors/custom.github-cli/CONNECTOR.md
-    sha256: 343d04ef7b1faaf0d9ff6afccd1f027b0e1772302945451a1d0ae0308b5981c4
-    bytes: 5731
+    sha256: 606aeaf8d3c879d9da3ca4ff8fddfd67b6f0e0d26384a49b36b539ff9872f588
+    bytes: 5736
   helpers:
   - path: tools-dist/connectors/custom.github-cli/bin/github_api.py
     sha256: 344e06948acd3d5194aa1adabe38ef0978a5cb43a48fe797b30e2502dcc7ea2a
@@ -204,8 +204,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.healthchecks/CONNECTOR.md
-    sha256: 645d501c769a46ab5d81f58b0f38ec7b7126c072132212ec7dbe5abd479821bc
-    bytes: 4002
+    sha256: 5de1a718b5d3a9efe476ab53b1cb9f5dbd628c55b262d769fc782c79894f9547
+    bytes: 3993
   helpers:
   - path: tools-dist/connectors/custom.healthchecks/bin/healthchecks_api.py
     sha256: f7f9194e53992139bc9c2c4fdb402cd17535f8a5fd6f400c5a3aeec5de84faeb
@@ -267,8 +267,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.ngrok/CONNECTOR.md
-    sha256: 548347a406da21954ab7879693a7deedd6cd99069fa231031b18e9066741e447
-    bytes: 3756
+    sha256: 838cbc96a7b91cac102392b9f923a9d6ed969b8666d9c56768ac334c7ec355f3
+    bytes: 3747
   helpers:
   - path: tools-dist/connectors/custom.ngrok/bin/ngrok_tunnel_test.py
     sha256: ed664a2307ecc08b876f602d0604e8ed2a4abd1154840d5387b4a059f70e8581
@@ -277,12 +277,12 @@ connectors:
   status: both
   doc:
     path: connectors/custom.opencode/CONNECTOR.md
-    sha256: cdec2c37f3a8f04a0e3aaeeb9c54e484f1e138942e2536fa44e7aa8eae6464ea
-    bytes: 8022
+    sha256: ee63501690514ff62e4f46deb66d1db11e6567461cbe5e3c0f6804dfe142e9cf
+    bytes: 8028
   helpers:
   - path: tools-dist/connectors/custom.opencode/README.md
-    sha256: 5250547ad7b63f6e9adc839368543db6525a0cd0aa68f5df150b79122f0890e0
-    bytes: 7595
+    sha256: 51b6161b3a4a424b91c70681c2610992e23f3a830a20780e13823356702fd15b
+    bytes: 7601
   - path: tools-dist/connectors/custom.opencode/bin/opencode_api.py
     sha256: c99daaac0b65b4cb2f9b89950074a98a61e865ea1561fba44c87eeb0f80b8417
     bytes: 5970
@@ -290,8 +290,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.plamo/CONNECTOR.md
-    sha256: dab3abd45092a25d5cbedefccbbfbd3ccdd4124a0254e63159880cf9c7d2c887
-    bytes: 4023
+    sha256: 5ece6741dea2bf0316769f5eeade87edd37c9b2b619448c0b6836c9d71e7f161
+    bytes: 4014
   helpers:
   - path: tools-dist/connectors/custom.plamo/bin/opencode_plamo.py
     sha256: 834f604f0844bd114cff75f7247d276a3385a1a25e0e57cfca1df424f93ecbc9
@@ -303,8 +303,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.sentry/CONNECTOR.md
-    sha256: a105c9ef340542874858302bdfb5835e2bf6251eab79174aa7e932c6573fcc13
-    bytes: 3577
+    sha256: 660bfa3302ade6079a8f8f141318db958a28a4d0db14b8c41d3125d966be4f8e
+    bytes: 3568
   helpers:
   - path: tools-dist/connectors/custom.sentry/bin/sentry_api.py
     sha256: a77e23316ecd455e810d4e6d83833c08aad79ed6f8effdcf36d2383ac1a2862d
@@ -313,8 +313,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.simular-box-key/CONNECTOR.md
-    sha256: dcc8d3b9304abd08acd3bdd63ee592103347b930438e658dbece90e2ed7e8d53
-    bytes: 6619
+    sha256: a961053de460e11553ea81a3d6e5f1e1a0587f3d07482ff4a333cbac461c89c0
+    bytes: 6610
   helpers:
   - path: tools-dist/connectors/custom.simular-box-key/bin/client.py
     sha256: 4b09932baef70e8752fef9cc2e0f249907c011b66a3f282815dc24b6f5f59170
@@ -333,8 +333,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.tavily/CONNECTOR.md
-    sha256: 73d35ae459f10d6fd446ce13b15dc9438d20d213fca74f498e5913de57fe6c71
-    bytes: 5368
+    sha256: dbfd8b28cad48455adcc644d834bca8bb71c98321ade153d7a299069bbfe6786
+    bytes: 5359
   helpers:
   - path: tools-dist/connectors/custom.tavily/bin/client.py
     sha256: 10fd4877247f28f623f359dbaae51809c22892e147897d29f8fc3c3425cbb491
@@ -366,8 +366,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.zro/CONNECTOR.md
-    sha256: 8b13d36178b239e232967ae5b6bd2d4ebe0c412b075e97f6dcd5443148f10e41
-    bytes: 6855
+    sha256: ea2518db615b465c6edd1a032adf1893744befb7c89ca93bd500b6560061269e
+    bytes: 6846
   helpers:
   - path: tools-dist/connectors/custom.zro/bin/opencode_zro.py
     sha256: 62a0bf24d07d82b4675da6344d2e74475d701a255b1d0afdef8c3befa70de570

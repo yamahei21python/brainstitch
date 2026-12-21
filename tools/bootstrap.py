@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""fresh-clone から動く private instance を作る one-command bootstrap。
+
+public コード一式を target へコピーし、`fixtures/sample-instance/` の
+サンプル instance（プレースホルダのみ）を重ねる。秘密・実データはコピー
+しない（public に存在しないため）。既存の空でない target は上書きしない。
+
+使い方:
+  python3 tools/bootstrap.py --target ../my-instance
+  python3 tools/bootstrap.py --source . --target /tmp/sample-instance
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+IGNORE = shutil.ignore_patterns(
+    ".git", "build", "__pycache__", "*.pyc", ".DS_Store", ".pytest_cache")
+
+
+def _copy(source: Path, target: Path) -> None:
+    shutil.copytree(source, target, ignore=IGNORE, symlinks=False)
+
+
+def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
+    source = Path(source).resolve()
+    target = Path(target).resolve()
+    if not (source / "tools" / "validate.py").is_file():
+        raise FileNotFoundError(f"public repo に見えない: {source}")
+    sample = source / "fixtures" / "sample-instance"
+    if not sample.is_dir():
+        raise FileNotFoundError(f"sample instance が無い: {sample}")
+    if target == source or source in target.parents:
+        raise ValueError("target は source の外を指定すること（再帰コピー防止）")
+    if target.exists() and any(target.iterdir()):
+        raise FileExistsError(f"target が空でない: {target}")
+    if target.exists():
+        target.rmdir()
+    _copy(source, target)
+    # サンプル instance をルートへ重ねる（config/・agents/・memory/）
+    for item in sample.iterdir():
+        dest = target / item.name
+        if item.is_dir():
+            shutil.copytree(item, dest, dirs_exist_ok=True, ignore=IGNORE)
+        else:
+            shutil.copy2(item, dest)
+    if init_git:
+        subprocess.run(["git", "-C", str(target), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(target), "config", "user.name",
+                        "brainstitch"], check=True)
+        subprocess.run(["git", "-C", str(target), "config", "user.email",
+                        "brainstitch@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(target), "commit", "-qm",
+                        "bootstrap: public toolkit + sample instance"], check=True)
+    files = sum(1 for p in target.rglob("*") if p.is_file())
+    return {"target": str(target), "files": files, "init_git": init_git}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="fresh-clone instance bootstrap")
+    ap.add_argument("--source", default=str(Path(__file__).resolve().parent.parent),
+                    help="public リポジトリ（既定: このスクリプトの repo）")
+    ap.add_argument("--target", required=True, help="作成先（空または未存在）")
+    ap.add_argument("--init-git", action="store_true",
+                    help="git init と初回 commit まで行う")
+    args = ap.parse_args(argv)
+    try:
+        result = bootstrap(Path(args.source), Path(args.target),
+                           init_git=args.init_git)
+    except (OSError, ValueError) as e:
+        print(f"bootstrap: ERROR {e}", file=sys.stderr)
+        return 1
+    print(f"bootstrap: created {result['target']} "
+          f"({result['files']} files, git={result['init_git']})")
+    print("next: python3 tools/doctor.py --repo .")
+    print("      edit fixtures placeholder (example-agent / example-user), "
+          "and never commit secrets")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

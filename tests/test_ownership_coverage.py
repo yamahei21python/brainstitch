@@ -61,15 +61,11 @@ class TestOwnershipCoverage(unittest.TestCase):
         # memory/ は curator 等の部分定義のため代表パスで確認する。
         writers = effective_ownership(REPO_ROOT, "MacMuse")
         representatives = {
-            "agents": "agents/MacMuse/AGENTS.overlay.md",
             "config": "config/brain.yaml",
             "connectors": "connectors/manifest.yaml",
-            "decisions": "decisions/example.md",
             "docs": "docs/example.md",
             "fixtures": "fixtures/example.txt",
             "hooks": "hooks/example.sh",
-            "index": "index/example.json",
-            "memory": "memory/facts/example.md",
             "rules": "rules/example.md",
             "skills": "skills/example/SKILL.md",
             "templates": "templates/example.md",

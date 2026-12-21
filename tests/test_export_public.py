@@ -51,7 +51,7 @@ CLEAN_FILES = {
     "memory/facts/private.md": f"claim: {DUMMY_NAME} {DUMMY_EMAIL}\n",
     "agents/example-agent/USER.md": f"Name: {DUMMY_NAME}\n",
     # 明示 exclude
-    "tools/gate.py": f"# {DUMMY_NAME}\n",
+    "tools/import_phase1.py": f"# {DUMMY_NAME}\n",
 }
 
 
@@ -149,7 +149,7 @@ class ExportPublicTest(unittest.TestCase):
 
     def test_collect_excludes_and_non_allowlisted(self):
         collected = [p.as_posix() for p in export_public.collect(self.repo)]
-        self.assertNotIn("tools/gate.py", collected)
+        self.assertNotIn("tools/import_phase1.py", collected)
         self.assertNotIn("memory/facts/private.md", collected)
         self.assertNotIn("agents/example-agent/USER.md", collected)
         self.assertIn("tools/ok.py", collected)

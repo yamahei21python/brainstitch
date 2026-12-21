@@ -1,6 +1,8 @@
-# 提案workflow（App権限不足のため未配置）
+# 提案 workflow（役目終了）
 
-GitHub Appに workflows 権限が無く push できないため、`.github/workflows/` へ配置すべきファイルをここに置く。配置は workflows 権限を持つ者（MacMuse/本人）が行う。
+`.github/workflows/curator.yml` と `.github/workflows/validate-pr.yml` は
+配置済みのため、このディレクトリは履歴としてのみ残す。新しい workflow は
+直接 `.github/workflows/` に置く。
 
-- curator.yml: 既存 curator-fallback の置換（#48 本番化）
-- validate-pr.yml: 新規 PR CI（#68）
+- curator.yml: 中央実行（本番）— `.github/workflows/curator.yml`
+- validate-pr.yml: PR 時 CI — `.github/workflows/validate-pr.yml`

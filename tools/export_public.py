@@ -32,6 +32,7 @@ from pathlib import Path
 ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("tools/*.py", "コード本体（export 自身と scan_secrets を含む）"),
     ("tools/*.yaml", "コードが読む汎用設定（redact ルール等）"),
+    ("tools/agent.env.example", "agent.env の雛形（プレースホルダのみ）"),
     ("docs/*.md", "設計・運用文書"),
     ("rules/*.md", "共通ルール文書"),
     ("hooks/pre-commit", "配布用 git hook"),
@@ -49,6 +50,7 @@ ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("ownership.yaml", "所有権定義"),
     ("config/hooks.yaml", "hook 定義 SSOT"),
     ("config/modes.yaml", "同期モード定義"),
+    ("config/README.md", "config の役割説明"),
     ("AGENTS.md", "共通ルール hot"),
     ("CONTRIBUTING.md", "貢献文書"),
     ("CODE_OF_CONDUCT.md", "行動規範"),
@@ -62,10 +64,8 @@ ALLOWLIST: tuple[tuple[str, str], ...] = (
 # export 自体が回らないため、汎用化が済むまで明示的に外す。
 # 新規ファイルはここに無ければ対象になり、混入があれば検査で fail する。
 EXCLUDES: tuple[tuple[str, str], ...] = (
-    ("tools/gate.py", "実名を含む。汎用化後に追加する"),
     ("tools/import_phase1.py", "実名・実アドレスを含む一回限りの取込スクリプト"),
     ("docs/INTEGRATION-2026-12-20.md", "instance 固有の統合記録で実名を含む"),
-    ("docs/gate.md", "実名を含む。汎用化後に追加する"),
     ("tools-dist/last30days/**", "skills/last30days と重複のため除外"),
     ("**/__pycache__/**", "生成物"),
     ("*.pyc", "生成物"),

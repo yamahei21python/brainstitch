@@ -293,23 +293,38 @@ class NightSyncSlotTest(unittest.TestCase):
 
 
 class VerifyAdoptionTest(unittest.TestCase):
+    def _py_wrapper(self, home: Path) -> Path:
+        """yaml/cryptography import 確認を通すための実行可能ラッパー。"""
+        py = home / "venv" / "bin" / "python"
+        py.parent.mkdir(parents=True, exist_ok=True)
+        py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        py.chmod(0o700)
+        return py
+
     def _setup(self, tmp: Path):
-        repo = REPO_ROOT
+        # public clone にサンプル instance を重ねた検証用 repo を作る
+        repo = tmp / "repo"
+        shutil.copytree(
+            REPO_ROOT, repo,
+            ignore=shutil.ignore_patterns(".git", "build", "__pycache__",
+                                          "*.pyc", ".DS_Store"))
+        shutil.copytree(REPO_ROOT / "fixtures" / "sample-instance", repo,
+                        dirs_exist_ok=True)
         home = tmp / "home"
         hooks_dir = home / "hooks" / "scripts"
         hooks_dir.mkdir(parents=True)
-        for src in HOOKS_DIR.iterdir():
+        for src in (repo / "tools-dist" / "hooks").iterdir():
             if src.suffix in (".sh", ".py"):
                 shutil.copyfile(src, hooks_dir / src.name)
         env_file = home / "agent.env"
-        # hosts.yaml の OPPOMuse 行と一致させる（値はテスト内で読む）。
         hosts = verify_adoption.load_yaml(
             repo / "config" / "hosts.yaml")["hosts"]
-        row = next(h for h in hosts if h["agent"] == "OPPOMuse")
+        row = next(h for h in hosts if h["agent"] == "example-agent")
+        py = self._py_wrapper(home)
         env_file.write_text(
-            "MUSE_BRAIN_AGENT=OPPOMuse\n"
+            "MUSE_BRAIN_AGENT=example-agent\n"
             f"MUSE_BRAIN_REPO={repo}\n"
-            f"MUSE_BRAIN_PY={sys.executable}\n"
+            f"MUSE_BRAIN_PY={py}\n"
             f"MUSE_BRAIN_APP_ID={row['app_id']}\n"
             f"MUSE_BRAIN_INSTALLATION_ID={row['installation_id']}\n",
             encoding="utf-8")
@@ -319,11 +334,11 @@ class VerifyAdoptionTest(unittest.TestCase):
     def test_complete_environment(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo, env_file, hooks_dir = self._setup(Path(tmp))
-            report = verify_adoption.verify(repo, "OPPOMuse", env_file,
+            report = verify_adoption.verify(repo, "example-agent", env_file,
                                             hooks_dir)
-            self.assertEqual(report.todo, [], report.render("OPPOMuse"))
+            self.assertEqual(report.todo, [], report.render("example-agent"))
             self.assertTrue(report.manual)  # 登録状態は要手動確認
-            self.assertIn("完了:", report.render("OPPOMuse"))
+            self.assertIn("完了:", report.render("example-agent"))
 
     def test_detects_missing_key_and_script_drift(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -336,7 +351,7 @@ class VerifyAdoptionTest(unittest.TestCase):
             (hooks_dir / "muse-brain-heal.sh").write_text(
                 "# hand edited\n", encoding="utf-8")
             (hooks_dir / "muse-brain-heartbeat.sh").unlink()
-            report = verify_adoption.verify(repo, "OPPOMuse", env_file,
+            report = verify_adoption.verify(repo, "example-agent", env_file,
                                             hooks_dir)
             joined = "\n".join(report.todo)
             self.assertIn("必須キー不足", joined)
@@ -344,7 +359,8 @@ class VerifyAdoptionTest(unittest.TestCase):
             self.assertIn("hash不一致", joined)
             self.assertIn("未配置", joined)
             # 秘密・ID実値を出さない。
-            self.assertNotIn("6307623", report.render("OPPOMuse"))
+            self.assertNotIn("<your-installation-id>",
+                             report.render("example-agent"))
 
     def test_registry_check_central_must_be_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -356,7 +372,7 @@ class VerifyAdoptionTest(unittest.TestCase):
             registry = Path(tmp) / "registry.json"
             registry.write_text(json.dumps({"hooks": entries}),
                                 encoding="utf-8")
-            report = verify_adoption.verify(repo, "OPPOMuse", env_file,
+            report = verify_adoption.verify(repo, "example-agent", env_file,
                                             hooks_dir, registry)
             self.assertTrue(any("central" in t for t in report.todo),
                             report.todo)
@@ -364,9 +380,9 @@ class VerifyAdoptionTest(unittest.TestCase):
                        if e["id"] != "muse-brain-curator"]
             registry.write_text(json.dumps({"hooks": entries}),
                                 encoding="utf-8")
-            report = verify_adoption.verify(repo, "OPPOMuse", env_file,
+            report = verify_adoption.verify(repo, "example-agent", env_file,
                                             hooks_dir, registry)
-            self.assertEqual(report.todo, [], report.render("OPPOMuse"))
+            self.assertEqual(report.todo, [], report.render("example-agent"))
 
 
 if __name__ == "__main__":
