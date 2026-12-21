@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import load_yaml  # noqa: E402
+from envfile import expand_path, parse_env_file  # noqa: E402
 from hooks_config import (REGISTRATION_REL, build_registration,  # noqa: E402
                           check_hooks, load_hooks)
 
@@ -34,29 +35,6 @@ REQUIRED_ENV_KEYS = ("MUSE_BRAIN_AGENT", "MUSE_BRAIN_REPO", "MUSE_BRAIN_PY",
 OPTIONAL_ENV_KEYS = ("MUSE_BRAIN_REPO_SLUG", "MUSE_BRAIN_WATCH_ISSUES",
                      "MUSE_BRAIN_STATE_DIR", "MUSE_BRAIN_HOOKS_DIR",
                      "MUSE_BRAIN_SCRIPTS_DIR", "MUSE_BRAIN_HOOKS_REGISTRY")
-
-
-def parse_env_file(path: Path) -> dict[str, str]:
-    """agent.env を KEY=VALUE として読む（source しない）。"""
-    out: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export "):].lstrip()
-        if "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        out[key.strip()] = value
-    return out
-
-
-def _expand(value: str) -> Path:
-    return Path(os.path.expandvars(value)).expanduser()
 
 
 def _sha256(path: Path) -> str | None:
@@ -123,12 +101,12 @@ def _check_env(report: Report, env_file: Path, agent: str,
     if merged.get("MUSE_BRAIN_AGENT") not in (None, "", agent):
         report.ng(f"MUSE_BRAIN_AGENT が --agent {agent} と不一致")
     env_repo = merged.get("MUSE_BRAIN_REPO")
-    if env_repo and _expand(env_repo).resolve() != repo.resolve():
+    if env_repo and expand_path(env_repo).resolve() != repo.resolve():
         report.ng("MUSE_BRAIN_REPO が --repo と不一致"
                   f"（env: {env_repo} / --repo: {repo}）")
     py = merged.get("MUSE_BRAIN_PY")
     if py:
-        py_path = _expand(py)
+        py_path = expand_path(py)
         if not (py_path.is_file() and os.access(py_path, os.X_OK)):
             report.ng(f"MUSE_BRAIN_PY が実行可能でない: {py}")
         else:
@@ -280,7 +258,7 @@ def verify(repo: Path, agent: str, env_file: Path, hooks_dir: Path,
     if hooks:
         _check_installed_scripts(report, repo, hooks_dir)
         if registry_path is None and merged.get("MUSE_BRAIN_HOOKS_REGISTRY"):
-            registry_path = _expand(merged["MUSE_BRAIN_HOOKS_REGISTRY"])
+            registry_path = expand_path(merged["MUSE_BRAIN_HOOKS_REGISTRY"])
         _check_registration(report, repo, hooks, agent, registry_path)
     return report
 
@@ -304,9 +282,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if not args.agent:
         ap.error("--agent is required (or set MUSE_BRAIN_AGENT)")
-    report = verify(_expand(args.repo), args.agent, _expand(args.env_file),
-                    _expand(args.hooks_dir),
-                    _expand(args.hooks_registry)
+    report = verify(expand_path(args.repo), args.agent, expand_path(args.env_file),
+                    expand_path(args.hooks_dir),
+                    expand_path(args.hooks_registry)
                     if args.hooks_registry else None)
     if args.json:
         print(json.dumps(report.as_dict(args.agent), ensure_ascii=False,

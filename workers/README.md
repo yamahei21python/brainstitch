@@ -18,6 +18,9 @@ status には hash とメタデータのみ（本文は API が拒否する）�
 - `workers/wrangler.toml` — プレースホルダのみ。実 ID はデプロイ時に置換
 - `tools/client.py` — agent 側の薄いクライアント（標準ライブラリのみ）
 - `tools/agent.env.example` — agent.env 方式の設定雛形
+- `tools/publish_desired.py` — desired 生成と KV 配布（`--kv-blobs` で blob 形式）
+- `tools/worker_admin.py` — admin CLI（token 発行/無効化/一覧/summary）
+- `tools/deploy_worker.py` — 初期デプロイ・staging・rollback 補助
 
 ## API
 
@@ -37,6 +40,15 @@ status には hash とメタデータのみ（本文は API が拒否する）�
 認証は agent 別 Bearer トークン。Workers 側は `agents.token_sha256` と
 sha256 照合するだけなので、平文トークンは各 agent の agent.env にしか無い。
 admin は secret `ADMIN_TOKEN_SHA256`（hash のみ）。
+
+- リクエスト署名: 既定で `X-Brain-Timestamp`（±300秒）と
+  `X-Brain-Signature: sha256=<HMAC-SHA256(token, ts\nMETHOD\npath\nbody)>` が
+  必須（`REQUIRE_REQUEST_SIGNATURE=0` で無効化）。client / worker_admin が自動付与。
+- レート制限: agent の POST/DELETE を `RATE_LIMIT_PER_MIN`（既定 60）で制限
+  （D1 `rate_limits`、超過は 429）。
+- `GET /v1/desired` は ETag / If-None-Match（304）対応。KV の値が
+  `{"$blob":"<sha256>"}` のときは `desired-blob:<sha256>` を解決する。
+- status には hash とメタデータのみ（本文系キーは拒否）。
 
 ## desired の流れ
 

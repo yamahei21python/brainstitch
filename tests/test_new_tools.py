@@ -27,7 +27,7 @@ def _write(path: Path, text: str) -> None:
 
 
 def make_agent_repo(root: Path) -> Path:
-    _write(root / ".gitignore", "build/\n__pycache__/\n")
+    _write(root / ".gitignore", "build/\n__pycache__/\ndesired/\n")
     _write(root / "AGENTS.md", "# agents\n")
     _write(root / "ownership.yaml", "version: 2\nwriters: {}\n")
     _write(root / "config" / "hooks.yaml", """\
@@ -80,6 +80,21 @@ class TestPublishDesired(unittest.TestCase):
         self.assertIn("AGENTS.md", keys)
         self.assertEqual(keys["AGENTS.md"]["source"], "build/AGENTS.TestAgent.md")
         self.assertIn("method", keys["AGENTS.md"])
+        # desired/ は生成物として gitignore され、publish 後も dirty にならない
+        status = subprocess.run(
+            ["git", "-C", str(self.repo), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("desired/", status)
+        after = publish_desired.publish(
+            self.repo, ["TestAgent"], out_dir=out_dir)
+        self.assertFalse(after["agents"][0]["dirty"])
+        in_repo = publish_desired.publish(
+            self.repo, ["TestAgent"], out_dir=self.repo / "desired")
+        self.assertFalse(in_repo["agents"][0]["dirty"])
+        status2 = subprocess.run(
+            ["git", "-C", str(self.repo), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(status2, "")
 
     def test_dry_run_with_kv_plans_without_writing(self):
         out_dir = self.root / "out"

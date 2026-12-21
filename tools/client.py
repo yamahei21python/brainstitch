@@ -32,20 +32,22 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import hmac
 import json
 import os
 import platform
 import shutil
 import sys
 import tempfile
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from brain_api import sign_headers  # noqa: E402
+from envfile import expand_path, parse_env_file  # noqa: E402
 
 CLIENT_VERSION = "0.1.0"
 DESIRED_SCHEMA = 1
@@ -89,30 +91,8 @@ class Config:
             "scripts_dir": str(self.scripts_dir) if self.scripts_dir else None,
             "hooks_dir": str(self.hooks_dir) if self.hooks_dir else None,
             "hooks_registry": str(self.hooks_registry) if self.hooks_registry else None,
+            "cache_dir": str(self.cache_dir) if self.cache_dir else None,
         }
-
-
-def parse_env_file(path: Path) -> dict[str, str]:
-    """KEY=VALUE 形式の env ファイルを読む。# コメントと空行、export 接頭辞可。"""
-    out: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export "):].lstrip()
-        if "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        out[key.strip()] = value
-    return out
-
-
-def _expand(value: str) -> Path:
-    return Path(os.path.expandvars(value)).expanduser()
 
 
 def load_config(env_file: Path | None = None,
@@ -126,7 +106,7 @@ def load_config(env_file: Path | None = None,
     file_vars: dict[str, str] = {}
     candidate = env_file
     if candidate is None and environ.get("MUSE_BRAIN_ENV_FILE"):
-        candidate = _expand(environ["MUSE_BRAIN_ENV_FILE"])
+        candidate = expand_path(environ["MUSE_BRAIN_ENV_FILE"])
     if candidate is None:
         default = Path.home() / ".config" / "muse-brain" / "agent.env"
         candidate = default if default.is_file() else None
@@ -141,7 +121,7 @@ def load_config(env_file: Path | None = None,
     token = get("MUSE_BRAIN_TOKEN")
     token_file = get("MUSE_BRAIN_TOKEN_FILE")
     if not token and token_file:
-        p = _expand(token_file)
+        p = expand_path(token_file)
         if p.is_file():
             token = p.read_text(encoding="utf-8").strip()
 
@@ -149,8 +129,8 @@ def load_config(env_file: Path | None = None,
         agent=get("MUSE_BRAIN_AGENT"),
         api_base=get("MUSE_BRAIN_API_BASE").rstrip("/"),
         token=token,
-        repo=_expand(get("MUSE_BRAIN_REPO", ".")),
-        home=_expand(get("MUSE_BRAIN_HOME", str(Path.home()))),
+        repo=expand_path(get("MUSE_BRAIN_REPO", ".")),
+        home=expand_path(get("MUSE_BRAIN_HOME", str(Path.home()))),
         timeout=float(get("MUSE_BRAIN_TIMEOUT", "10")),
     )
     for attr, key in (("desired_file", "MUSE_BRAIN_DESIRED_FILE"),
@@ -160,7 +140,7 @@ def load_config(env_file: Path | None = None,
                       ("cache_dir", "MUSE_BRAIN_CACHE_DIR")):
         value = get(key)
         if value:
-            setattr(cfg, attr, _expand(value))
+            setattr(cfg, attr, expand_path(value))
     return cfg
 
 
@@ -220,21 +200,6 @@ def validate_desired(desired: object) -> dict:
     return desired
 
 
-def _sign_headers(method: str, url: str, data: bytes | None, token: str,
-                  now_epoch: int | None = None) -> dict[str, str]:
-    """X-Brain-Timestamp / X-Brain-Signature（HMAC-SHA256、token を鍵）。"""
-    if not token:
-        return {}
-    parts = urllib.parse.urlsplit(url)
-    path = parts.path + (f"?{parts.query}" if parts.query else "")
-    ts = int(time.time()) if now_epoch is None else int(now_epoch)
-    body = data.decode("utf-8") if data else ""
-    message = f"{ts}\n{method}\n{path}\n{body}".encode("utf-8")
-    sig = hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
-    return {"X-Brain-Timestamp": str(ts),
-            "X-Brain-Signature": f"sha256={sig}"}
-
-
 def _http_json(method: str, url: str, token: str, timeout: float,
                payload: dict | None = None) -> dict:
     data = None
@@ -244,7 +209,7 @@ def _http_json(method: str, url: str, token: str, timeout: float,
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    headers.update(_sign_headers(method, url, data, token))
+    headers.update(sign_headers(method, url, data, token))
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -288,6 +253,18 @@ def _desired_cache_paths(cfg: Config) -> tuple[Path, Path]:
             base / f"desired-{cfg.agent}.etag")
 
 
+def _atomic_cache_write(path: Path, text: str) -> None:
+    """キャッシュを mode 600 の一時ファイル経由で置換する。"""
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
     """ETag/If-None-Match 対応の API 取得（304 はキャッシュ JSON を使う）。"""
     url = (f"{cfg.api_base}/v1/desired?"
@@ -304,7 +281,7 @@ def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
                 headers["If-None-Match"] = etag
         except OSError:
             pass
-    headers.update(_sign_headers("GET", url, None, cfg.token))
+    headers.update(sign_headers("GET", url, None, cfg.token))
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
@@ -331,12 +308,11 @@ def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
     except ValueError as exc:
         raise ClientError(f"GET /v1/desired: bad response ({exc})") from exc
     try:
-        cache_json.parent.mkdir(parents=True, exist_ok=True)
-        cache_json.write_text(
-            json.dumps(desired, ensure_ascii=False, sort_keys=True),
-            encoding="utf-8")
+        cache_json.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        payload = json.dumps(desired, ensure_ascii=False, sort_keys=True)
+        _atomic_cache_write(cache_json, payload)
         if etag:
-            etag_file.write_text(etag, encoding="utf-8")
+            _atomic_cache_write(etag_file, etag)
     except OSError:
         pass
     return desired, "api"

@@ -20,7 +20,7 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 | [timestamps.md](timestamps.md) | 時刻・hash 規則 |
 | [SKILLS-SWITCH.md](SKILLS-SWITCH.md) | skills 正本切替の手順。切替完了後は「記録」へ移す |
 | [COMMONIZE-NEXT.md](COMMONIZE-NEXT.md) | 追加共通化候補の判断材料。決定後は「記録」へ移す |
-| [semantic-lane.md](semantic-lane.md) | 意味的統合レーンの設計メモ（未実装） |
+| [semantic-lane.md](semantic-lane.md) | 意味的統合レーンの設計メモ（提案補助は `tools/semantic_lane.py`） |
 | [skills-metadata.md](skills-metadata.md) | skill.yaml 正規化計画（Phase 1） |
 
 ## 記録（当時の判断・実測。現行ルールではない）
