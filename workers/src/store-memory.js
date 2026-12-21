@@ -6,6 +6,7 @@
 //   upsertAgent(agent, tokenSha256, createdAt)         (発行・rotate)
 //   disableAgent(agent) -> bool                        (無効化)
 //   getDesired(agent) -> desired object | null        (本番は KV キャッシュ)
+//   consumeRateLimit(agent, windowSec, limit, nowEpoch) -> bool
 //   insertStatus(row) -> id
 //   insertDriftEvents(statusId, agent, detectedAt, drifts)
 //   listStatus(agent|null, limit) -> rows（新しい順）
@@ -13,7 +14,7 @@
 //   insertDriftProposal(row) -> id
 // row.payload は status payload 全体（hash とメタデータのみ）。
 
-export function createMemoryStore({ agents = {}, desired = {} } = {}) {
+export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {} } = {}) {
   // agents: { agentName: tokenSha256Hex }
   const tokenHashes = new Map(Object.entries(agents));
   const agentCreated = new Map(
@@ -21,6 +22,8 @@ export function createMemoryStore({ agents = {}, desired = {} } = {}) {
   );
   const disabledAgents = new Set();
   const desiredByAgent = new Map(Object.entries(desired));
+  const blobs = new Map(Object.entries(desiredBlobs));
+  const rateCounts = new Map();
   const statuses = [];
   const driftEvents = [];
   const driftProposals = [];
@@ -56,7 +59,20 @@ export function createMemoryStore({ agents = {}, desired = {} } = {}) {
       return true;
     },
     async getDesired(agent) {
-      return desiredByAgent.get(agent) ?? null;
+      const value = desiredByAgent.get(agent);
+      if (value && typeof value === "object" && typeof value.$blob === "string") {
+        const blob = blobs.get(value.$blob);
+        if (!blob) return null;
+        return typeof blob === "string" ? JSON.parse(blob) : blob;
+      }
+      return value ?? null;
+    },
+    async consumeRateLimit(agent, windowSec, limit, nowEpoch) {
+      const start = Math.floor(nowEpoch / windowSec) * windowSec;
+      const key = `${agent}:${start}`;
+      const count = (rateCounts.get(key) ?? 0) + 1;
+      rateCounts.set(key, count);
+      return count <= limit;
     },
     async insertStatus(row) {
       const id = nextStatusId++;

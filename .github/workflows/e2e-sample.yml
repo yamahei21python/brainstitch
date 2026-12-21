@@ -33,6 +33,9 @@ jobs:
           python3 tools/validate.py --repo-only --repo .
           python3 tools/doctor.py --repo .
           for f in tools-dist/hooks/*.sh; do bash -n "$f"; done
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S error tools-dist/hooks/*.sh
+          fi
       - name: unit tests
         run: python3 -m unittest discover -s tests -v
       - name: bootstrap sample instance

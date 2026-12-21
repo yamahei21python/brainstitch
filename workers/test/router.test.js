@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import { createHandler } from "../src/router.js";
 import { createMemoryStore } from "../src/store-memory.js";
@@ -345,4 +345,111 @@ test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async (
     method: "DELETE", token: "admin-token",
   }));
   assert.equal(missing.status, 404);
+});
+
+test("ETag / If-None-Match on GET /v1/desired", async () => {
+  const { handler } = await setup();
+  const first = await handler(req("/v1/desired?agent=TestMuse", {
+    token: "agent-token",
+  }));
+  assert.equal(first.status, 200);
+  const etag = first.headers.get("etag");
+  assert.match(etag, /^"[0-9a-f]{32}"$/);
+  assert.equal((await first.json()).commit, "abc1234");
+
+  const cached = await handler(new Request(
+    "https://sync.example/v1/desired?agent=TestMuse", {
+      headers: {
+        authorization: "Bearer agent-token",
+        "if-none-match": etag,
+      },
+    },
+  ));
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get("etag"), etag);
+
+  const changed = await handler(new Request(
+    "https://sync.example/v1/desired?agent=TestMuse", {
+      headers: {
+        authorization: "Bearer agent-token",
+        "if-none-match": '"deadbeef"',
+      },
+    },
+  ));
+  assert.equal(changed.status, 200);
+});
+
+test("content-addressable desired blob pointer is resolved", async () => {
+  const blob = sha(JSON.stringify(DESIRED));
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+    desired: { TestMuse: { $blob: blob } },
+    desiredBlobs: { [blob]: JSON.stringify(DESIRED) },
+  });
+  const handler = createHandler({ store });
+  const res = await handler(req("/v1/desired?agent=TestMuse", {
+    token: "agent-token",
+  }));
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).agent, "TestMuse");
+});
+
+test("request signature is enforced when enabled", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+    desired: { TestMuse: DESIRED },
+  });
+  const now = () => new Date("2026-12-21T00:02:00Z");
+  const handler = createHandler({
+    store, adminTokenHash: sha("admin-token"), now, requireSignature: true,
+  });
+  const ts = Math.floor(now().getTime() / 1000);
+  const sign = (path, token, bodyStr, timestamp = ts) => {
+    const sig = createHmac("sha256", token)
+      .update(`${timestamp}\nGET\n${path}\n${bodyStr}`).digest("hex");
+    return {
+      authorization: `Bearer ${token}`,
+      "x-brain-timestamp": String(timestamp),
+      "x-brain-signature": `sha256=${sig}`,
+    };
+  };
+  const path = "/v1/desired?agent=TestMuse";
+  const ok = await handler(new Request(`https://sync.example${path}`, {
+    headers: sign(path, "agent-token", ""),
+  }));
+  assert.equal(ok.status, 200);
+
+  const missing = await handler(req(path, { token: "agent-token" }));
+  assert.equal(missing.status, 401);
+
+  const stale = await handler(new Request(`https://sync.example${path}`, {
+    headers: sign(path, "agent-token", "", ts - 3600),
+  }));
+  assert.equal(stale.status, 401);
+
+  const tampered = await handler(new Request(`https://sync.example${path}`, {
+    headers: sign("/v1/desired?agent=OtherMuse", "agent-token", ""),
+  }));
+  assert.equal(tampered.status, 401);
+});
+
+test("per-agent rate limit returns 429 when exceeded", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+    desired: { TestMuse: DESIRED },
+  });
+  const handler = createHandler({
+    store, rateLimitPerMin: 2,
+    now: () => new Date("2026-12-21T00:02:00Z"),
+  });
+  for (let i = 0; i < 2; i++) {
+    const res = await handler(req("/v1/status", {
+      method: "POST", token: "agent-token", body: conformingStatus(),
+    }));
+    assert.equal(res.status, 201);
+  }
+  const third = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(third.status, 429);
 });

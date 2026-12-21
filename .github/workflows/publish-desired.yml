@@ -53,4 +53,4 @@ jobs:
           Path(".wrangler-ci.toml").write_text(out, encoding="utf-8")
           PY
           python3 tools/publish_desired.py --repo . --all --no-local --kv \
-            --wrangler-config .wrangler-ci.toml
+            --kv-blobs --wrangler-config .wrangler-ci.toml

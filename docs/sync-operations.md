@@ -65,9 +65,39 @@ python3 tools/publish_desired.py --repo . --all --kv \
 
 - desired `core_files` は home 相対 `key`、`sha256`、`method`、repo 相対
   `source` を持つ。client の自動修復はこの `source` と hash を照合する。
+- `--kv-blobs` は content-addressable blob（`desired-blob:<sha256>`）と
+  ポインタ（`desired:<agent>` = `{"$blob":"<sha256>"}`）で投入する。
+  Workers はポインタを解決して返す。既存の inline 形式も解釈可。
 - GHA で自動配布する場合は repo secrets に `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
   （`.github/workflows/publish-desired.yml`。未設定なら skip）。
+
+## 3-b. リクエスト署名 / レート制限 / ETag
+
+- Workers（既定 `REQUIRE_REQUEST_SIGNATURE != "0"`）は、
+  `Authorization: Bearer <token>` に加えて次のヘッダを要求する:
+  - `X-Brain-Timestamp`: UNIX 秒（±300 秒を許容）
+  - `X-Brain-Signature`: `sha256=<hex(HMAC-SHA256(token,
+    "<ts>\n<METHOD>\n<path?query>\n<body text>"))>`
+  `tools/client.py` と `tools/worker_admin.py` は自動付与する。
+  無効化は Worker の環境変数 `REQUIRE_REQUEST_SIGNATURE=0`。
+- レート制限: agent の POST/DELETE は分あたり `RATE_LIMIT_PER_MIN`（既定 60）
+  を超えると 429。D1 の `rate_limits` テーブルで窓を数える。
+- ETag: `GET /v1/desired` は `ETag` を返し、`If-None-Match` 一致で 304。
+  client は `~/.cache/muse-brain/desired-<agent>.{json,etag}` にキャッシュし、
+  304 ではキャッシュを使う（`MUSE_BRAIN_CACHE_DIR` で変更可）。
+
+## 3-c. staging / rollback
+
+```sh
+# staging worker（<name>-staging）へ deploy
+python3 tools/deploy_worker.py --d1-id <ID> --kv-id <ID> \
+  --admin-token-file ~/.config/brainstitch/admin.token --staging --apply
+# 前バージョンへ rollback（同 config の worker 名で実行）
+python3 tools/deploy_worker.py --d1-id <ID> --kv-id <ID> --rollback --apply
+```
+
+いずれも `--apply` なしは dry-run でコマンド計画のみ表示する。
 
 ## 4. クライアント定期実行
 

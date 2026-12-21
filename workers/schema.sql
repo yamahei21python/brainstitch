@@ -55,3 +55,10 @@ CREATE TABLE IF NOT EXISTS drift_proposals (
 );
 CREATE INDEX IF NOT EXISTS idx_proposals_state
   ON drift_proposals (state, id DESC);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  agent        TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  count        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (agent, window_start)
+);

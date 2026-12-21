@@ -32,12 +32,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import platform
 import shutil
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -73,6 +75,7 @@ class Config:
     scripts_dir: Path | None = None   # 配布スクリプト配置先（未設定なら repo 内を計測）
     hooks_dir: Path | None = None     # hook スクリプト配置先
     hooks_registry: Path | None = None  # hook 登録一覧 JSON（アダプタ層の接点）
+    cache_dir: Path | None = None     # desired/ETag キャッシュ（既定 ~/.cache/muse-brain）
     timeout: float = 10.0
 
     def public_dict(self) -> dict:
@@ -153,7 +156,8 @@ def load_config(env_file: Path | None = None,
     for attr, key in (("desired_file", "MUSE_BRAIN_DESIRED_FILE"),
                       ("scripts_dir", "MUSE_BRAIN_SCRIPTS_DIR"),
                       ("hooks_dir", "MUSE_BRAIN_HOOKS_DIR"),
-                      ("hooks_registry", "MUSE_BRAIN_HOOKS_REGISTRY")):
+                      ("hooks_registry", "MUSE_BRAIN_HOOKS_REGISTRY"),
+                      ("cache_dir", "MUSE_BRAIN_CACHE_DIR")):
         value = get(key)
         if value:
             setattr(cfg, attr, _expand(value))
@@ -216,6 +220,21 @@ def validate_desired(desired: object) -> dict:
     return desired
 
 
+def _sign_headers(method: str, url: str, data: bytes | None, token: str,
+                  now_epoch: int | None = None) -> dict[str, str]:
+    """X-Brain-Timestamp / X-Brain-Signature（HMAC-SHA256、token を鍵）。"""
+    if not token:
+        return {}
+    parts = urllib.parse.urlsplit(url)
+    path = parts.path + (f"?{parts.query}" if parts.query else "")
+    ts = int(time.time()) if now_epoch is None else int(now_epoch)
+    body = data.decode("utf-8") if data else ""
+    message = f"{ts}\n{method}\n{path}\n{body}".encode("utf-8")
+    sig = hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return {"X-Brain-Timestamp": str(ts),
+            "X-Brain-Signature": f"sha256={sig}"}
+
+
 def _http_json(method: str, url: str, token: str, timeout: float,
                payload: dict | None = None) -> dict:
     data = None
@@ -225,6 +244,7 @@ def _http_json(method: str, url: str, token: str, timeout: float,
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    headers.update(_sign_headers(method, url, data, token))
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -261,18 +281,73 @@ def local_desired_candidates(cfg: Config) -> list[Path]:
     ]
 
 
+def _desired_cache_paths(cfg: Config) -> tuple[Path, Path]:
+    base = cfg.cache_dir if cfg.cache_dir is not None \
+        else cfg.home / ".cache" / "muse-brain"
+    return (base / f"desired-{cfg.agent}.json",
+            base / f"desired-{cfg.agent}.etag")
+
+
+def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
+    """ETag/If-None-Match 対応の API 取得（304 はキャッシュ JSON を使う）。"""
+    url = (f"{cfg.api_base}/v1/desired?"
+           + urllib.parse.urlencode({"agent": cfg.agent}))
+    cache_json, etag_file = _desired_cache_paths(cfg)
+    headers = {"Accept": "application/json",
+               "User-Agent": f"muse-brain-client/{CLIENT_VERSION}"}
+    if cfg.token:
+        headers["Authorization"] = f"Bearer {cfg.token}"
+    if etag_file.is_file() and cache_json.is_file():
+        try:
+            etag = etag_file.read_text(encoding="utf-8").strip()
+            if etag:
+                headers["If-None-Match"] = etag
+        except OSError:
+            pass
+    headers.update(_sign_headers("GET", url, None, cfg.token))
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
+            body = resp.read()
+            etag = resp.headers.get("ETag")
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        try:
+            exc.close()
+        except Exception:
+            pass
+        if code == 304 and cache_json.is_file():
+            cached = json.loads(cache_json.read_text(encoding="utf-8"))
+            return validate_desired(cached), "api"
+        raise ClientError(f"GET /v1/desired: HTTP {code}") from exc
+    except urllib.error.URLError as exc:
+        raise ClientError(
+            f"GET /v1/desired: network error ({exc.reason})") from exc
+    try:
+        desired = json.loads(body.decode("utf-8")) if body else {}
+        if "schema" not in desired and isinstance(desired.get("desired"), dict):
+            desired = desired["desired"]
+        desired = validate_desired(desired)
+    except ValueError as exc:
+        raise ClientError(f"GET /v1/desired: bad response ({exc})") from exc
+    try:
+        cache_json.parent.mkdir(parents=True, exist_ok=True)
+        cache_json.write_text(
+            json.dumps(desired, ensure_ascii=False, sort_keys=True),
+            encoding="utf-8")
+        if etag:
+            etag_file.write_text(etag, encoding="utf-8")
+    except OSError:
+        pass
+    return desired, "api"
+
+
 def fetch_desired(cfg: Config) -> tuple[dict, str]:
     """(desired, source) を返す。API 優先、失敗時はローカル repo へフォールバック。"""
     errors: list[str] = []
     if cfg.api_base:
-        url = (f"{cfg.api_base}/v1/desired?"
-               + urllib.parse.urlencode({"agent": cfg.agent}))
         try:
-            desired = _http_json("GET", url, cfg.token, cfg.timeout)
-            # API が {desired: {...}} で包む形にも耐える
-            if "schema" not in desired and isinstance(desired.get("desired"), dict):
-                desired = desired["desired"]
-            return validate_desired(desired), "api"
+            return _fetch_desired_api(cfg)
         except Exception as exc:  # ネットワーク・HTTP・検証すべてフォールバック対象
             errors.append(f"api: {type(exc).__name__}: {exc}")
     for path in local_desired_candidates(cfg):

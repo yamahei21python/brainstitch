@@ -13,6 +13,7 @@ KV（key: desired:<agent>）へも投入する。秘密は扱わない（desired
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -36,8 +37,8 @@ def discover_agents(repo: Path) -> list[str]:
         and desired_state.AGENT_RE.match(p.name))
 
 
-def _kv_put(agent: str, text: str, wrangler_config: Path,
-            binding: str, timeout: int = 120) -> None:
+def _kv_put_key(key: str, text: str, wrangler_config: Path,
+                binding: str, timeout: int = 120) -> None:
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -45,24 +46,42 @@ def _kv_put(agent: str, text: str, wrangler_config: Path,
             fh.write(text)
             tmp = Path(fh.name)
         cmd = [
-            "wrangler", "kv", "key", "put", f"desired:{agent}",
+            "wrangler", "kv", "key", "put", key,
             "--path", str(tmp), "--binding", binding, "--remote",
             "-c", str(wrangler_config),
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout, cwd=Path(wrangler_config).parent)
+                              timeout=timeout,
+                              cwd=Path(wrangler_config).parent)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout).strip()[-300:]
-            raise RuntimeError(f"wrangler kv put failed ({agent}): {detail}")
+            raise RuntimeError(f"wrangler kv put failed ({key}): {detail}")
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
 
 
+def _kv_put(agent: str, text: str, wrangler_config: Path,
+            binding: str, timeout: int = 120,
+            blobs: bool = False) -> str | None:
+    """KV へ投入。blobs=True は content-addressable blob + ポインタ形式。"""
+    if not blobs:
+        _kv_put_key(f"desired:{agent}", text, wrangler_config, binding,
+                    timeout)
+        return None
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    _kv_put_key(f"desired-blob:{digest}", text, wrangler_config, binding,
+                timeout)
+    pointer = json.dumps({"$blob": digest}) + "\n"
+    _kv_put_key(f"desired:{agent}", pointer, wrangler_config, binding,
+                timeout)
+    return digest
+
+
 def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
             kv: bool = False, wrangler_config: Path | None = None,
             dry_run: bool = False, render: bool = True,
-            kv_binding: str = "DESIRED_KV") -> dict:
+            kv_binding: str = "DESIRED_KV", kv_blobs: bool = False) -> dict:
     repo = Path(repo)
     if not agents:
         return {"agents": [], "note": "no agents under agents/"}
@@ -83,12 +102,30 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
                 atomic_write(path, text.encode())
                 actions.append({"action": "local", "path": str(path)})
         if kv:
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest() \
+                if kv_blobs else None
             if dry_run or wrangler_config is None:
-                actions.append({"action": "kv", "key": f"desired:{agent}",
-                                "dry_run": dry_run})
+                if kv_blobs:
+                    actions.append({"action": "kv-blob",
+                                    "key": f"desired-blob:{digest}",
+                                    "dry_run": dry_run})
+                    actions.append({"action": "kv-pointer",
+                                    "key": f"desired:{agent}",
+                                    "blob": digest, "dry_run": dry_run})
+                else:
+                    actions.append({"action": "kv", "key": f"desired:{agent}",
+                                    "dry_run": dry_run})
             else:
-                _kv_put(agent, text, wrangler_config, kv_binding)
-                actions.append({"action": "kv", "key": f"desired:{agent}"})
+                digest = _kv_put(agent, text, wrangler_config, kv_binding,
+                                 blobs=kv_blobs)
+                if kv_blobs:
+                    actions.append({"action": "kv-blob",
+                                    "key": f"desired-blob:{digest}"})
+                    actions.append({"action": "kv-pointer",
+                                    "key": f"desired:{agent}",
+                                    "blob": digest})
+                else:
+                    actions.append({"action": "kv", "key": f"desired:{agent}"})
         results.append({
             "agent": agent, "commit": state["commit"],
             "dirty": state["dirty"], "hooks": len(state["hooks"]),
@@ -114,6 +151,8 @@ def main(argv=None) -> int:
     ap.add_argument("--wrangler-config", default=None,
                     help="実 ID 入り wrangler.toml（repo 外・commit しない）")
     ap.add_argument("--kv-binding", default="DESIRED_KV")
+    ap.add_argument("--kv-blobs", action="store_true",
+                    help="content-addressable blob + ポインタ形式で投入")
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
@@ -129,7 +168,8 @@ def main(argv=None) -> int:
     try:
         result = publish(repo, agents, out_dir=out_dir, kv=args.kv,
                          wrangler_config=config, dry_run=args.dry_run,
-                         render=not args.no_render, kv_binding=args.kv_binding)
+                         render=not args.no_render, kv_binding=args.kv_binding,
+                         kv_blobs=args.kv_blobs)
     except (ValueError, RuntimeError, OSError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False),
               file=sys.stderr)

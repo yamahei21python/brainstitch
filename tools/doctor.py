@@ -112,6 +112,18 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
             add("error", "hook syntax", e)
         if not syntax_errors:
             add("ok", "hook syntax", f"{len(hook_scripts)} script(s)")
+        try:
+            sc = subprocess.run(
+                ["shellcheck", "-S", "error",
+                 *[str(s) for s in sorted(hook_dir.glob("*.sh"))]],
+                capture_output=True, text=True, timeout=30)
+            if sc.returncode != 0:
+                add("error", "shellcheck",
+                    (sc.stdout or sc.stderr).strip()[:300])
+            else:
+                add("ok", "shellcheck")
+        except FileNotFoundError:
+            pass
 
     wrangler_dir = repo / ".wrangler"
     if wrangler_dir.exists():

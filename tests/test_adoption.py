@@ -32,10 +32,15 @@ HOOKS_DIR = REPO_ROOT / "tools-dist" / "hooks"
 JST = ZoneInfo("Asia/Tokyo")
 
 
-def _loader_block(text: str) -> str:
-    start = text.index("# --- agent.env")
-    end_marker = "# --- agent.env ローダここまで ---"
-    return text[start:text.index(end_marker) + len(end_marker)]
+LOADER_SOURCE = """# --- agent.env ローダは共通ファイルに集約（agent_env_loader.sh）---
+_mb_loader="$(dirname "$0")/agent_env_loader.sh"
+if [ -f "$_mb_loader" ]; then
+  source "$_mb_loader"
+else
+  wake "muse-brain hook配置不足: agent_env_loader.sh が見つからない" \\
+    '{"missing": "agent_env_loader.sh"}'
+  exit 0
+fi"""
 
 
 class DistScriptsTest(unittest.TestCase):
@@ -57,15 +62,18 @@ class DistScriptsTest(unittest.TestCase):
                     re.search(pattern, text),
                     f"{path.name}: hardcode remains: {pattern}")
 
-    def test_loader_byte_identical(self):
-        digests = {}
+    def test_loader_is_shared_single_file(self):
+        loader = HOOKS_DIR / "agent_env_loader.sh"
+        self.assertTrue(loader.is_file())
+        self.assertIn("while IFS='=' read -r _mb_key _mb_val", loader.read_text())
+        self.assertNotIn("while IFS='=' read -r _mb_key _mb_val",
+                         (HOOKS_DIR / "muse-brain-heal.sh").read_text())
         for path in sorted(HOOKS_DIR.glob("muse-brain-*.sh")):
-            block = _loader_block(path.read_text(encoding="utf-8"))
-            digests[path.name] = hashlib.sha256(block.encode()).hexdigest()
-        self.assertEqual(len(set(digests.values())), 1, digests)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(LOADER_SOURCE, text, path.name)
 
     def test_bash_syntax(self):
-        for path in sorted(HOOKS_DIR.glob("muse-brain-*.sh")):
+        for path in sorted(HOOKS_DIR.glob("*.sh")):
             r = subprocess.run(["bash", "-n", str(path)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f"{path.name}: {r.stderr}")

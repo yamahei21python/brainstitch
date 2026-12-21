@@ -68,10 +68,10 @@ EOF
 
 ```bash
 mkdir -p "$HOOKS_DIR"
-cp "$REPO"/tools-dist/hooks/muse-brain-*.sh "$REPO"/tools-dist/hooks/snapshot.py "$HOOKS_DIR"/
-chmod +x "$HOOKS_DIR"/muse-brain-*.sh
+cp "$REPO"/tools-dist/hooks/agent_env_loader.sh "$REPO"/tools-dist/hooks/muse-brain-*.sh "$REPO"/tools-dist/hooks/snapshot.py "$HOOKS_DIR"/
+chmod +x "$HOOKS_DIR"/agent_env_loader.sh "$HOOKS_DIR"/muse-brain-*.sh
 # 正本と一致するか（差分が出たら手修正が残っている。cp し直す）
-for f in "$REPO"/tools-dist/hooks/muse-brain-*.sh "$REPO"/tools-dist/hooks/snapshot.py; do
+for f in "$REPO"/tools-dist/hooks/agent_env_loader.sh "$REPO"/tools-dist/hooks/muse-brain-*.sh "$REPO"/tools-dist/hooks/snapshot.py; do
   cmp "$f" "$HOOKS_DIR/$(basename "$f")" || echo "DIFF: $(basename "$f")"
 done
 ```

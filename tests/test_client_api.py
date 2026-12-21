@@ -43,25 +43,36 @@ class _Handler(BaseHTTPRequestHandler):
     def _state(self):
         return self.server.state
 
-    def _send(self, code: int, payload: dict) -> None:
-        raw = json.dumps(payload).encode("utf-8")
+    def _send(self, code: int, payload: dict | None = None,
+              headers: dict | None = None) -> None:
+        raw = json.dumps(payload).encode("utf-8") if payload is not None else b""
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(raw)
+        if raw:
+            self.wfile.write(raw)
 
     def do_GET(self):  # noqa: N802
         st = self._state()
         st["requests"].append({
             "method": "GET", "path": self.path,
             "authorization": self.headers.get("Authorization"),
+            "if_none_match": self.headers.get("If-None-Match"),
+            "signature": self.headers.get("X-Brain-Signature"),
+            "timestamp": self.headers.get("X-Brain-Timestamp"),
         })
         if st.get("fail_code"):
             self._send(st["fail_code"], {"error": "boom"})
             return
         if self.path.startswith("/v1/desired"):
-            self._send(200, st["desired"])
+            etag = '"etag-test-1"'
+            if self.headers.get("If-None-Match") == etag:
+                self._send(304, headers={"ETag": etag})
+                return
+            self._send(200, st["desired"], headers={"ETag": etag})
             return
         self._send(404, {"error": "not found"})
 
@@ -72,6 +83,8 @@ class _Handler(BaseHTTPRequestHandler):
         st["requests"].append({
             "method": "POST", "path": self.path,
             "authorization": self.headers.get("Authorization"),
+            "signature": self.headers.get("X-Brain-Signature"),
+            "timestamp": self.headers.get("X-Brain-Timestamp"),
         })
         if st.get("fail_code"):
             self._send(st["fail_code"], {"error": "boom"})
@@ -111,10 +124,18 @@ class _Server:
 
 
 class TestClientApi(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
     def _cfg(self, base: str, repo: Path | None = None) -> client.Config:
         return client.Config(
             agent="TestMuse", api_base=base, token="tok-secret",
-            repo=repo or Path("/nonexistent-repo"), timeout=5.0)
+            repo=repo or Path("/nonexistent-repo"), home=self.home,
+            timeout=5.0)
 
     def test_fetch_desired_from_api_sends_bearer(self):
         with _Server() as srv:
@@ -125,6 +146,22 @@ class TestClientApi(unittest.TestCase):
             req = srv.state["requests"][0]
             self.assertEqual(req["authorization"], "Bearer tok-secret")
             self.assertIn("agent=TestMuse", req["path"])
+
+    def test_etag_cache_sends_if_none_match_and_uses_304_cache(self):
+        with _Server() as srv:
+            cfg = self._cfg(srv.base)
+            first, source = client.fetch_desired(cfg)
+            self.assertEqual(source, "api")
+            self.assertEqual(first["commit"], "abc1234")
+            second, source2 = client.fetch_desired(cfg)
+            self.assertEqual(source2, "api")
+            self.assertEqual(second, first)
+            reqs = srv.state["requests"]
+            self.assertEqual(len(reqs), 2)
+            self.assertIsNone(reqs[0]["if_none_match"])
+            self.assertEqual(reqs[1]["if_none_match"], '"etag-test-1"')
+            self.assertTrue(reqs[0]["signature"].startswith("sha256="))
+            self.assertTrue(reqs[0]["timestamp"].isdigit())
 
     def test_fetch_desired_falls_back_to_local_on_api_error(self):
         with _Server(fail_code=500) as srv, tempfile.TemporaryDirectory() as td:

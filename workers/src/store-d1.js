@@ -50,11 +50,45 @@ export function createD1Store(env) {
       if (!kv) return null;
       const text = await kv.get(`desired:${agent}`);
       if (!text) return null;
+      let parsed;
       try {
-        return JSON.parse(text);
+        parsed = JSON.parse(text);
       } catch {
         return null;
       }
+      // content-addressable blob ポインタ {"$blob":"<sha256>"} を解決する
+      if (parsed && typeof parsed === "object"
+          && typeof parsed.$blob === "string"
+          && /^[0-9a-f]{64}$/.test(parsed.$blob)) {
+        const blobText = await kv.get(`desired-blob:${parsed.$blob}`);
+        if (!blobText) return null;
+        try {
+          return JSON.parse(blobText);
+        } catch {
+          return null;
+        }
+      }
+      return parsed;
+    },
+
+    async consumeRateLimit(agent, windowSec, limit, nowEpoch) {
+      const start = Math.floor(nowEpoch / windowSec) * windowSec;
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO rate_limits (agent, window_start, count)
+             VALUES (?, ?, 0)`,
+        )
+        .bind(agent, start)
+        .run();
+      const row = await db
+        .prepare(
+          `UPDATE rate_limits SET count = count + 1
+             WHERE agent = ? AND window_start = ? AND count < ?
+             RETURNING count`,
+        )
+        .bind(agent, start, limit)
+        .first();
+      return Boolean(row);
     },
 
     async insertStatus(row) {

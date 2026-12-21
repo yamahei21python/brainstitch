@@ -91,6 +91,16 @@ class TestPublishDesired(unittest.TestCase):
         self.assertTrue(all(a.get("dry_run") for a in actions))
         self.assertFalse(out_dir.exists())
 
+    def test_dry_run_with_kv_blobs_plans_blob_and_pointer(self):
+        result = publish_desired.publish(
+            self.repo, ["TestAgent"], out_dir=None, kv=True,
+            wrangler_config=self.root / "w.toml", dry_run=True,
+            kv_blobs=True)
+        actions = result["agents"][0]["actions"]
+        self.assertEqual([a["action"] for a in actions],
+                         ["kv-blob", "kv-pointer"])
+        self.assertEqual(len(actions[1]["blob"]), 64)
+
     def test_kv_requires_wrangler_config(self):
         with self.assertRaises(ValueError):
             publish_desired.publish(self.repo, ["TestAgent"], kv=True)
@@ -141,6 +151,26 @@ class TestDeployWorker(unittest.TestCase):
             labels = [c["label"] for c in result["commands"]]
             self.assertEqual(labels, [
                 "apply D1 schema", "set admin secret", "deploy worker"])
+
+    def test_staging_and_rollback_dry_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            token_file = Path(td) / "admin.token"
+            token_file.write_text("tok\n")
+            staged = deploy_worker.deploy(
+                REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+                "af72eae4e1254dffbce1074627ea2963", token_file,
+                staging=True)
+            self.assertEqual(staged["worker"], "brainstitch-sync-staging")
+            self.assertFalse(staged["apply"])
+        rb = deploy_worker.rollback(
+            REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+            "af72eae4e1254dffbce1074627ea2963")
+        self.assertFalse(rb["apply"])
+        self.assertIn("rollback", rb["command"])
+        rc = deploy_worker.main([
+            "--d1-id", "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+            "--kv-id", "af72eae4e1254dffbce1074627ea2963", "--rollback"])
+        self.assertEqual(rc, 0)
 
     def test_read_admin_hash(self):
         with tempfile.TemporaryDirectory() as td:

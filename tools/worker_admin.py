@@ -16,9 +16,12 @@ MUSE_BRAIN_ADMIN_TOKEN_FILE / ~/.config/brainstitch/admin.token）
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,6 +65,15 @@ def api_request(api_base: str, method: str, path: str, token: str,
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    parts = urllib.parse.urlsplit(url)
+    signed_path = parts.path + (f"?{parts.query}" if parts.query else "")
+    ts = int(time.time())
+    body_text = data.decode("utf-8") if data else ""
+    sig = hmac.new(token.encode("utf-8"),
+                   f"{ts}\n{method}\n{signed_path}\n{body_text}".encode("utf-8"),
+                   hashlib.sha256).hexdigest()
+    headers["X-Brain-Timestamp"] = str(ts)
+    headers["X-Brain-Signature"] = f"sha256={sig}"
     req = urllib.request.Request(url, data=data, headers=headers,
                                  method=method)
     try:

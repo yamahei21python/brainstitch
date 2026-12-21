@@ -14,7 +14,9 @@
 // 認証: agent 別 Bearer トークン。保存・照合は sha256 hash のみ。
 // admin は env ADMIN_TOKEN_SHA256（secret、hash のみ）と照合する。
 
-import { isAgentName, parseBearer, sha256Hex, timingSafeEqualHex } from "./auth.js";
+import {
+  hmacSha256Hex, isAgentName, parseBearer, sha256Hex, timingSafeEqualHex,
+} from "./auth.js";
 import {
   MAX_STATUS_BYTES, checkConformance, validateDesired,
   validateDriftProposal, validateStatusPayload,
@@ -36,27 +38,63 @@ function clampLimit(raw, fallback = 20) {
   return Math.min(n, 100);
 }
 
-export function createHandler({ store, adminTokenHash = null, now = () => new Date() }) {
-  async function authenticate(request) {
+export function createHandler({
+  store,
+  adminTokenHash = null,
+  now = () => new Date(),
+  requireSignature = false,
+  rateLimitPerMin = 60,
+  signatureWindowSec = 300,
+}) {
+  async function verifySignature(request, url, rawBody, token) {
+    const tsHeader = request.headers.get("x-brain-timestamp");
+    const sigHeader = request.headers.get("x-brain-signature") || "";
+    if (!tsHeader || !/^\d+$/.test(tsHeader)) {
+      throw new HttpError(401, "missing request timestamp");
+    }
+    const ts = Number.parseInt(tsHeader, 10);
+    const nowSec = Math.floor(now().getTime() / 1000);
+    if (Math.abs(nowSec - ts) > signatureWindowSec) {
+      throw new HttpError(401, "stale request timestamp");
+    }
+    const match = /^sha256=([0-9a-f]{64})$/.exec(sigHeader.trim());
+    if (!match) throw new HttpError(401, "invalid signature");
+    const message = `${ts}\n${request.method}\n${url.pathname}${url.search}\n${rawBody}`;
+    const expected = await hmacSha256Hex(token, message);
+    if (!timingSafeEqualHex(expected, match[1])) {
+      throw new HttpError(401, "invalid signature");
+    }
+  }
+
+  async function authenticate(request, url, rawBody) {
     const token = parseBearer(request);
     if (!token) return null;
     const hash = await sha256Hex(token);
     if (adminTokenHash && timingSafeEqualHex(hash, adminTokenHash)) {
+      if (requireSignature) await verifySignature(request, url, rawBody, token);
       return { role: "admin", agent: null };
     }
     const agent = await store.findAgentByTokenHash(hash);
-    return agent ? { role: "agent", agent } : null;
+    if (!agent) return null;
+    if (requireSignature) await verifySignature(request, url, rawBody, token);
+    return { role: "agent", agent };
+  }
+
+  async function enforceRateLimit(auth) {
+    if (auth.role !== "agent") return;
+    const nowEpoch = Math.floor(now().getTime() / 1000);
+    const ok = await store.consumeRateLimit(
+      auth.agent, 60, rateLimitPerMin, nowEpoch);
+    if (!ok) throw new HttpError(429, "rate limit exceeded");
   }
 
   function canAccess(auth, agent) {
     return auth.role === "admin" || auth.agent === agent;
   }
 
-  async function readJson(request) {
-    const text = await request.text();
-    if (text.length > MAX_STATUS_BYTES) throw new HttpError(413, "payload too large");
+  async function readJson(rawBody) {
     try {
-      return JSON.parse(text);
+      return JSON.parse(rawBody);
     } catch {
       throw new HttpError(400, "invalid JSON");
     }
@@ -154,8 +192,19 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
       ];
       if (!known.includes(path)) return json(404, { error: "not found" });
 
-      const auth = await authenticate(request);
+      let rawBody = "";
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        rawBody = await request.text();
+        if (rawBody.length > MAX_STATUS_BYTES) {
+          return json(413, { error: "payload too large" });
+        }
+      }
+
+      const auth = await authenticate(request, url, rawBody);
       if (!auth) return json(401, { error: "unauthorized" });
+      if (request.method === "POST" || request.method === "DELETE") {
+        await enforceRateLimit(auth);
+      }
 
       if (path === "/v1/admin/agents") {
         if (auth.role !== "admin") return json(403, { error: "forbidden" });
@@ -163,7 +212,7 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
           return json(200, { agents: await store.listAgents() });
         }
         if (request.method === "POST") {
-          const payload = await readJson(request);
+          const payload = await readJson(rawBody);
           if (!isAgentName(payload?.agent)) {
             throw new HttpError(400, "agent invalid");
           }
@@ -210,10 +259,24 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
 
       if (path === "/v1/desired") {
         if (request.method !== "GET") return json(405, { error: "method not allowed" });
-        return json(200, await getDesired(auth, url.searchParams.get("agent")));
+        const desired = await getDesired(auth, url.searchParams.get("agent"));
+        const body = JSON.stringify(desired);
+        const etag = `"${(await sha256Hex(body)).slice(0, 32)}"`;
+        const inm = request.headers.get("if-none-match") || "";
+        const tags = inm.split(",").map((s) => s.trim());
+        if (tags.includes(etag)) {
+          return new Response(null, { status: 304, headers: { etag } });
+        }
+        return new Response(body, {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            etag,
+          },
+        });
       }
       if (path === "/v1/status" && request.method === "POST") {
-        return json(201, await reportStatus(auth, await readJson(request)));
+        return json(201, await reportStatus(auth, await readJson(rawBody)));
       }
       if (path === "/v1/status" && request.method === "GET") {
         const agent = url.searchParams.get("agent");
@@ -222,11 +285,11 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
       }
       if (path === "/v1/drift-proposal") {
         if (request.method !== "POST") return json(405, { error: "method not allowed" });
-        return json(201, await createDriftProposal(auth, await readJson(request)));
+        return json(201, await createDriftProposal(auth, await readJson(rawBody)));
       }
       if (path === "/mcp") {
         if (request.method !== "POST") return json(405, { error: "method not allowed" });
-        const message = await readJson(request);
+        const message = await readJson(rawBody);
         const deps = {
           getDesired: (agent) => getDesired(auth, agent),
           reportStatus: (status) => reportStatus(auth, status),

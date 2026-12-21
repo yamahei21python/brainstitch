@@ -43,7 +43,8 @@ def read_admin_hash(token_file: Path) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def render_wrangler_toml(text: str, d1_id: str, kv_id: str) -> str:
+def render_wrangler_toml(text: str, d1_id: str, kv_id: str,
+                         worker_name: str | None = None) -> str:
     if not _ID_RE.match(d1_id or "") or not _ID_RE.match(kv_id or ""):
         raise ValueError("d1_id / kv_id must be UUID-like hex ids")
     if D1_PLACEHOLDER not in text or KV_PLACEHOLDER not in text:
@@ -53,6 +54,14 @@ def render_wrangler_toml(text: str, d1_id: str, kv_id: str) -> str:
         out = out.rstrip("\n") + "\npreview_urls = false\n"
     if D1_PLACEHOLDER in out or KV_PLACEHOLDER in out:
         raise ValueError("placeholder still remains after substitution")
+    if worker_name is not None:
+        if not re.match(r"^[a-z0-9][a-z0-9-]{0,62}$", worker_name):
+            raise ValueError(f"invalid worker name: {worker_name!r}")
+        out, count = re.subn(
+            r'(?m)^name\s*=\s*"[^"]*"', f'name = "{worker_name}"',
+            out, count=1)
+        if count != 1:
+            raise ValueError("worker name line not found in wrangler.toml")
     return out
 
 
@@ -81,11 +90,17 @@ def _run(cmd: list[str], stdin_text: str | None, timeout: int,
 
 def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
            apply: bool = False, wrangler_bin: str = "wrangler",
-           workdir: Path | None = None, timeout: int = 300) -> dict:
+           workdir: Path | None = None, timeout: int = 300,
+           staging: bool = False) -> dict:
     repo = Path(repo)
     workers = repo / "workers"
     source_toml = (workers / "wrangler.toml").read_text(encoding="utf-8")
-    toml_text = render_wrangler_toml(source_toml, d1_id, kv_id)
+    base_name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', source_toml)
+    worker_name = base_name.group(1) if base_name else "brainstitch-sync"
+    if staging:
+        worker_name = f"{worker_name}-staging"
+    toml_text = render_wrangler_toml(source_toml, d1_id, kv_id,
+                                     worker_name=worker_name)
     admin_hash = read_admin_hash(admin_token_file)
     db_name = "brainstitch-sync"
     match = re.search(r"database_name\s*=\s*\"([^\"]+)\"", toml_text)
@@ -96,7 +111,7 @@ def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
     if not apply:
         commands = plan_commands(Path("<workdir>"), schema_path, db_name)
         return {
-            "apply": False, "worker": "brainstitch-sync",
+            "apply": False, "worker": worker_name,
             "database": db_name,
             "commands": [
                 {"cmd": [wrangler_bin] + c["cmd"][1:],
@@ -121,7 +136,44 @@ def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
             stdin_text = admin_hash + "\n" if c["stdin"] else None
             _run(cmd, stdin_text, timeout, cwd=workdir)
         return {"apply": True, "workdir": str(workdir),
-                "worker": "brainstitch-sync", "deployed": True}
+                "worker": worker_name, "deployed": True}
+    finally:
+        if own_tmp is not None:
+            own_tmp.cleanup()
+
+
+def rollback(repo: Path, d1_id: str, kv_id: str, apply: bool = False,
+             wrangler_bin: str = "wrangler", workdir: Path | None = None,
+             timeout: int = 300, staging: bool = False) -> dict:
+    """前バージョンへ rollback（wrangler rollback）。既定は dry-run。"""
+    repo = Path(repo)
+    workers = repo / "workers"
+    source_toml = (workers / "wrangler.toml").read_text(encoding="utf-8")
+    base_name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', source_toml)
+    worker_name = base_name.group(1) if base_name else "brainstitch-sync"
+    if staging:
+        worker_name = f"{worker_name}-staging"
+    toml_text = render_wrangler_toml(source_toml, d1_id, kv_id,
+                                     worker_name=worker_name)
+    if not apply:
+        return {"apply": False, "worker": worker_name,
+                "command": [wrangler_bin, "rollback", "--yes",
+                            "-c", "<workdir>/wrangler.toml"],
+                "note": "dry-run; --apply で実行"}
+    own_tmp = None
+    if workdir is None:
+        own_tmp = tempfile.TemporaryDirectory()
+        workdir = Path(own_tmp.name) / "workers"
+    workdir = Path(workdir)
+    if workdir.exists():
+        shutil.rmtree(workdir)
+    try:
+        shutil.copytree(workers, workdir)
+        (workdir / "wrangler.toml").write_text(toml_text, encoding="utf-8")
+        _run([wrangler_bin, "rollback", "--yes",
+              "-c", str(workdir / "wrangler.toml")], None, timeout,
+             cwd=workdir)
+        return {"apply": True, "worker": worker_name, "rolled_back": True}
     finally:
         if own_tmp is not None:
             own_tmp.cleanup()
@@ -135,6 +187,10 @@ def main(argv=None) -> int:
     ap.add_argument("--admin-token-file", type=Path, default=None)
     ap.add_argument("--wrangler-bin", default="wrangler")
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--staging", action="store_true",
+                    help="staging worker（<name>-staging）を対象にする")
+    ap.add_argument("--rollback", action="store_true",
+                    help="前バージョンへ rollback する")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--provision-d1", default=None,
                     help="D1 database 名を作成（wrangler d1 create）")
@@ -168,6 +224,24 @@ def main(argv=None) -> int:
         print(json.dumps({"provisioned": True}))
         return 0
 
+    if args.rollback:
+        missing_rb = [name for name, val in (("--d1-id", args.d1_id),
+                                             ("--kv-id", args.kv_id))
+                      if not val]
+        if missing_rb:
+            print(json.dumps({"error": f"missing {', '.join(missing_rb)}"},
+                             ensure_ascii=False), file=sys.stderr)
+            return 2
+        try:
+            rb = rollback(Path(args.repo), args.d1_id, args.kv_id,
+                          apply=args.apply, wrangler_bin=args.wrangler_bin,
+                          timeout=args.timeout, staging=args.staging)
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 1
+        print(json.dumps(rb, ensure_ascii=False, indent=2))
+        return 0
     missing = [name for name, val in (("--d1-id", args.d1_id),
                                       ("--kv-id", args.kv_id),
                                       ("--admin-token-file",
@@ -181,7 +255,7 @@ def main(argv=None) -> int:
         result = deploy(Path(args.repo), args.d1_id, args.kv_id,
                         args.admin_token_file, apply=args.apply,
                         wrangler_bin=args.wrangler_bin,
-                        timeout=args.timeout)
+                        timeout=args.timeout, staging=args.staging)
     except (ValueError, RuntimeError, OSError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False),
               file=sys.stderr)
