@@ -98,6 +98,7 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
     hook_scripts = sorted(hook_dir.glob("*.sh")) if hook_dir.is_dir() else []
     if hook_scripts:
         syntax_errors = []
+        bash_available = True
         try:
             for script in hook_scripts:
                 proc = subprocess.run(
@@ -107,10 +108,12 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
                     syntax_errors.append(
                         f"{script.name}: {(proc.stderr or '').strip()[:200]}")
         except FileNotFoundError:
-            syntax_errors = []
+            bash_available = False
         for e in syntax_errors:
             add("error", "hook syntax", e)
-        if not syntax_errors:
+        if not bash_available:
+            add("warn", "hook syntax", "bash が見つからないため未検証")
+        elif not syntax_errors:
             add("ok", "hook syntax", f"{len(hook_scripts)} script(s)")
         try:
             sc = subprocess.run(
@@ -127,20 +130,32 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
 
     wrangler_dir = repo / ".wrangler"
     if wrangler_dir.exists():
-        tracked = subprocess.run(
-            ["git", "-C", str(repo), "ls-files", ".wrangler"],
-            capture_output=True, text=True).stdout.strip()
-        if tracked:
-            add("error", ".wrangler", "wrangler cache が git 追跡されている")
-        else:
-            ignored = subprocess.run(
-                ["git", "-C", str(repo), "check-ignore", "-q", ".wrangler"],
-                capture_output=True).returncode == 0
-            if ignored:
-                add("ok", ".wrangler", "untracked (ignored)")
-            else:
+        is_git = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True).returncode == 0
+        if is_git:
+            tracked = subprocess.run(
+                ["git", "-C", str(repo), "ls-files", ".wrangler"],
+                capture_output=True, text=True).stdout.strip()
+            if tracked:
                 add("error", ".wrangler",
-                    ".gitignore に .wrangler/ を追加すること")
+                    "wrangler cache が git 追跡されている")
+            else:
+                ignored = subprocess.run(
+                    ["git", "-C", str(repo), "check-ignore", "-q", ".wrangler"],
+                    capture_output=True).returncode == 0
+                if ignored:
+                    add("ok", ".wrangler", "untracked (ignored)")
+                else:
+                    add("error", ".wrangler",
+                        ".gitignore に .wrangler/ を追加すること")
+        else:
+            gi = repo / ".gitignore"
+            ignored = gi.is_file() and any(
+                ln.strip() in (".wrangler", ".wrangler/")
+                for ln in gi.read_text(encoding="utf-8").splitlines())
+            add("ok" if ignored else "warn", ".wrangler",
+                "non-git dir" if ignored else "non-git dir（.wrangler 未ignore）")
 
     desired_files = []
     for pattern in ("desired/*.json", "index/desired-*.json"):

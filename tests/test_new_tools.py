@@ -126,6 +126,12 @@ class TestPublishDesired(unittest.TestCase):
         self.assertEqual(publish_desired.publish(empty, []),
                          {"agents": [], "note": "no agents under agents/"})
 
+    def test_main_all_with_no_agents_returns_error(self):
+        empty = self.root / "empty2"
+        empty.mkdir()
+        self.assertEqual(
+            publish_desired.main(["--repo", str(empty), "--all"]), 1)
+
     def test_main_cli(self):
         out_dir = self.root / "cli-out"
         rc = publish_desired.main([
@@ -139,11 +145,16 @@ class TestDeployWorker(unittest.TestCase):
         self.toml = (REPO_ROOT / "workers" / "wrangler.toml").read_text()
 
     def test_render_substitutes_and_disables_preview(self):
+        import tomllib
+        base = self.toml.replace("preview_urls = false\n", "")
         out = deploy_worker.render_wrangler_toml(
-            self.toml, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+            base, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
             "af72eae4e1254dffbce1074627ea2963")
         self.assertNotIn("REPLACE_WITH", out)
-        self.assertIn("preview_urls = false", out)
+        parsed = tomllib.loads(out)
+        self.assertIs(parsed.get("preview_urls"), False)
+        self.assertIsInstance(parsed.get("d1_databases"), list)
+        self.assertIsInstance(parsed.get("kv_namespaces"), list)
 
     def test_render_rejects_bad_inputs(self):
         with self.assertRaises(ValueError):
@@ -330,10 +341,6 @@ class TestWorkerAdmin(unittest.TestCase):
             worker_admin.load_token(Path("/nonexistent/token"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestSemanticLane(unittest.TestCase):
     def test_build_and_write_proposal(self):
         import semantic_lane
@@ -346,7 +353,15 @@ class TestSemanticLane(unittest.TestCase):
             excerpt="短い報告が好き（サンプル）", project="demo",
             now="2026-12-21T00:00:00Z")
         ev = proposal["payload"]["evidence"]
-        self.assertTrue(ev["hash_verified"])
+        self.assertFalse(ev["hash_verified"])  # 既定は未照合（過大主張しない）
+        verified = semantic_lane.build_fact_proposal(
+            claim="example-agent は短い報告を好む",
+            source_id=sid, source_kind="statement",
+            origin_key="origin-1", recorded_by="example-agent",
+            excerpt="短い報告が好き（サンプル）", project="demo",
+            now="2026-12-21T00:00:00Z", verified=True)
+        self.assertTrue(verified["payload"]["evidence"]["hash_verified"])
+        proposal = verified
         self.assertEqual(ev["excerpt_sha256"],
                          semantic_lane.excerpt_sha256(ev["excerpt"]))
         self.assertEqual(ev["date"], "2026-12-21")
@@ -379,3 +394,7 @@ class TestSemanticLane(unittest.TestCase):
                 claim="x", source_id=sid, source_kind="statement",
                 origin_key="o", recorded_by="a", excerpt="e",
                 project="bad slug")
+
+
+if __name__ == "__main__":
+    unittest.main()

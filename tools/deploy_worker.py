@@ -51,7 +51,11 @@ def render_wrangler_toml(text: str, d1_id: str, kv_id: str,
         raise ValueError("wrangler.toml placeholders not found")
     out = text.replace(D1_PLACEHOLDER, d1_id).replace(KV_PLACEHOLDER, kv_id)
     if "preview_urls" not in out:
-        out = out.rstrip("\n") + "\npreview_urls = false\n"
+        lines = out.splitlines()
+        idx = next((i for i, l in enumerate(lines)
+                    if l.lstrip().startswith("[")), len(lines))
+        lines.insert(idx, "preview_urls = false")
+        out = "\n".join(lines) + "\n"
     if D1_PLACEHOLDER in out or KV_PLACEHOLDER in out:
         raise ValueError("placeholder still remains after substitution")
     if worker_name is not None:
@@ -80,12 +84,13 @@ def plan_commands(workdir: Path, schema_path: Path, db_name: str) -> list[dict]:
 
 
 def _run(cmd: list[str], stdin_text: str | None, timeout: int,
-         cwd: Path | None = None) -> None:
+         cwd: Path | None = None) -> str:
     proc = subprocess.run(cmd, input=stdin_text, capture_output=True,
                           text=True, timeout=timeout, cwd=cwd)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()[-400:]
         raise RuntimeError(f"command failed: {' '.join(cmd[:3])}: {detail}")
+    return proc.stdout
 
 
 def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
@@ -211,17 +216,20 @@ def main(argv=None) -> int:
                 print(json.dumps({"apply": False, "commands": cmds},
                                  ensure_ascii=False, indent=2))
                 return 0
+            outputs = []
             if args.provision_d1:
-                _run(["wrangler", "d1", "create", args.provision_d1], None,
-                     args.timeout)
+                outputs.append(_run(["wrangler", "d1", "create",
+                                     args.provision_d1], None, args.timeout))
             if args.provision_kv:
-                _run(["wrangler", "kv", "namespace", "create",
-                      args.provision_kv], None, args.timeout)
+                outputs.append(_run(["wrangler", "kv", "namespace", "create",
+                                     args.provision_kv], None, args.timeout))
         except RuntimeError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False),
                   file=sys.stderr)
             return 1
-        print(json.dumps({"provisioned": True}))
+        print(json.dumps({"provisioned": True,
+                          "output": "".join(outputs)[-4000:]},
+                         ensure_ascii=False))
         return 0
 
     if args.rollback:

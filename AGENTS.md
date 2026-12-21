@@ -40,4 +40,4 @@ cold（各agentのarchive/日次ログ）に置き、ここには現行ルール
 - 長時間実行・常駐・固まり検出・課題ボード登録 → rules/watchdog.md
 - 他agentとDM/メール、掲示板、活動カレンダー記録 → rules/peer-agents.md
 - テスト実行、release判定、過去の教訓に触れる作業 → rules/lessons.md
-- muse-brain自体の変更・昇格・承認 → docs/（gate.md, operations.md, COMPOSITION.md）
+- muse-brain自体の変更・昇格・承認 → docs/（gate.md, operations.md, sync-operations.md）

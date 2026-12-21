@@ -9,6 +9,7 @@ compatibility_date = "2025-01-01"
 workers_dev = true
 
 # 書込は D1 のみ（無料枠: 書込行数に注意し、status 報告頻度は分単位以上に抑える）
+preview_urls = false
 [[d1_databases]]
 binding = "DB"
 database_name = "brainstitch-sync"

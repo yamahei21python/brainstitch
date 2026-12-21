@@ -15,9 +15,6 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      MUSE_BRAIN_API_BASE: ${{ vars.MUSE_BRAIN_API_BASE }}
-      MUSE_BRAIN_ADMIN_TOKEN: ${{ secrets.MUSE_BRAIN_ADMIN_TOKEN }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -28,6 +25,9 @@ jobs:
       - name: check summary
         id: check
         continue-on-error: true
+        env:
+          MUSE_BRAIN_API_BASE: ${{ vars.MUSE_BRAIN_API_BASE }}
+          MUSE_BRAIN_ADMIN_TOKEN: ${{ secrets.MUSE_BRAIN_ADMIN_TOKEN }}
         run: |
           if [ -z "${MUSE_BRAIN_ADMIN_TOKEN:-}" ] || [ -z "${MUSE_BRAIN_API_BASE:-}" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"

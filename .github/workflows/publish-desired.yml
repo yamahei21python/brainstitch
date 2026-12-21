@@ -16,11 +16,6 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BRAIN_D1_ID: ${{ secrets.BRAIN_D1_ID }}
-      BRAIN_KV_ID: ${{ secrets.BRAIN_KV_ID }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -30,6 +25,10 @@ jobs:
         run: python3 -m pip install --quiet -r requirements.txt
       - name: check configuration
         id: cfg
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BRAIN_D1_ID: ${{ secrets.BRAIN_D1_ID }}
+          BRAIN_KV_ID: ${{ secrets.BRAIN_KV_ID }}
         run: |
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${BRAIN_KV_ID:-}" ] || [ -z "${BRAIN_D1_ID:-}" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
@@ -39,6 +38,11 @@ jobs:
           fi
       - name: publish desired to KV
         if: steps.cfg.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRAIN_D1_ID: ${{ secrets.BRAIN_D1_ID }}
+          BRAIN_KV_ID: ${{ secrets.BRAIN_KV_ID }}
         run: |
           set -euo pipefail
           npm install -g wrangler@4 --silent

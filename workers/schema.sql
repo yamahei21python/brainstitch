@@ -7,7 +7,7 @@
 --   wrangler d1 execute muse-brain-sync --remote --file=workers/schema.sql
 -- agent 登録例（hash は手元で計算し、平文トークンは agent.env 側だけに置く）:
 --   INSERT INTO agents (agent, token_sha256, created_at)
---   VALUES ('OPPOMuse', '<sha256 hex>', '2026-12-21T00:00:00Z');
+--   VALUES ('example-agent', '<sha256 hex>', '2026-12-21T00:00:00Z');
 
 CREATE TABLE IF NOT EXISTS agents (
   agent        TEXT PRIMARY KEY,

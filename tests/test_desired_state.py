@@ -117,7 +117,7 @@ class DesiredStateTest(unittest.TestCase):
             "AGENTS.md": "build/AGENTS.TestAgent.md",
             "SOUL.md": "agents/TestAgent/SOUL.md",
             "IDENTITY.md": "agents/TestAgent/IDENTITY.md",
-            "USER.md": "agents/TestAgent/USER.md",
+            "USER.md": "USER.md",
             "MEMORY.md": "build/MEMORY.TestAgent.md",
             "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md":
                 "build/SUMMARY.TestAgent.md",
@@ -135,6 +135,8 @@ class DesiredStateTest(unittest.TestCase):
                 core[key]["sha256"],
                 hashlib.sha256((self.repo / source).read_bytes()).hexdigest())
         self.assertEqual(core["AGENTS.md"]["method"], "copy")
+        self.assertFalse(core["AGENTS.md"]["enabled"])
+        self.assertTrue(core["SOUL.md"]["enabled"])
         self.assertEqual(core["memory/people/INDEX.md"]["method"], "symlink")
         self.assertEqual(core["memory/groups/INDEX.md"]["method"], "symlink")
         # 存在しない生成元（TOOLS.md / config/skills.yaml）は載せない
@@ -143,6 +145,17 @@ class DesiredStateTest(unittest.TestCase):
         # 時刻入り manifest は載せない
         self.assertNotIn("build/hot-manifest.TestAgent.json",
                          {c["source"] for c in state["core_files"]})
+
+    def test_user_md_uses_root_source_not_agent_copy(self):
+        # content-sync の user_md は root USER.md が正本（link._content_source）。
+        _write(self.repo / "agents" / "TestAgent" / "USER.md",
+               "# agent-specific user\n")
+        state = desired_state.build_desired_state(self.repo, "TestAgent")
+        core = {c["key"]: c for c in state["core_files"]}
+        self.assertEqual(core["USER.md"]["source"], "USER.md")
+        self.assertEqual(
+            core["USER.md"]["sha256"],
+            hashlib.sha256((self.repo / "USER.md").read_bytes()).hexdigest())
 
     def test_deterministic(self):
         first = desired_state.build_desired_state(self.repo, "TestAgent")

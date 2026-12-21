@@ -162,6 +162,10 @@ def main(argv=None) -> int:
     if args.all:
         agents += discover_agents(repo)
     agents = sorted(dict.fromkeys(agents))
+    if args.all and not agents:
+        print(json.dumps({"error": "no agents under agents/"},
+                         ensure_ascii=False), file=sys.stderr)
+        return 1
     out_dir = None if args.no_local else Path(
         args.out_dir if args.out_dir is not None else repo / DEFAULT_OUT_DIR)
     config = Path(args.wrangler_config) if args.wrangler_config else None

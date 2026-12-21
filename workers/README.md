@@ -66,11 +66,13 @@ cp tools/agent.env.example ~/.config/muse-brain/agent.env  # repo 外、chmod 60
 # 実値を書いてから:
 python3 tools/client.py check    # desired 取得→計測→hash 照合（乖離で exit 2）
 python3 tools/client.py report   # POST /v1/status（--dry-run で表示のみ）
-python3 tools/client.py repair   # 修復計画のみ（--apply で配布スクリプト配置・symlink 張り直し）
+python3 tools/client.py repair   # 修復計画のみ（--apply で配布スクリプト・hook・symlink・content-sync copy 修復）
 ```
 
-自動修復は dry-run 既定で、対象は配布スクリプト配置と symlink 張り直しのみ。
-通常ファイルの上書き・削除はせず、配置元の hash が desired と一致する場合だけ配置する。
+自動修復は dry-run 既定。対象は配布スクリプト/hook の配置、symlink 再張り、
+content-sync（`method: copy` かつ `enabled: true`）の in-place 上書き。
+配置元の hash が desired と一致する場合だけ行い、通常ファイルの symlink 上書き・
+削除はしない。
 
 ## テスト
 

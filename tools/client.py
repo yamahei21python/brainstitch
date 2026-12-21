@@ -153,6 +153,13 @@ def _is_sha256(value: object) -> bool:
             and all(c in HEX64 for c in value))
 
 
+def _is_legacy_core_key(key: str) -> bool:
+    """旧 schema（key=repo 相対）の core key を検出する。"""
+    return (key.startswith("build/") or key.startswith("agents/")
+            or key == "ownership.yaml"
+            or (key.startswith("config/") and key != "config/skills.yaml"))
+
+
 def validate_desired(desired: object) -> dict:
     """desired JSON（schema:1）の形を検証する。生成側は別担当。"""
     if not isinstance(desired, dict):
@@ -187,6 +194,9 @@ def validate_desired(desired: object) -> dict:
         if not _is_sha256(hook.get("script_sha256")):
             raise ClientError(f"desired.hooks[{hook['id']}].script_sha256 invalid")
     for core in desired["core_files"]:
+        if _is_legacy_core_key(core["key"]):
+            raise ClientError(
+                f"desired.core_files legacy key (version mismatch): {core['key']}")
         if not _is_sha256(core.get("sha256")):
             raise ClientError(f"desired.core_files[{core['key']}].sha256 invalid")
         if core.get("method") not in ("symlink", "copy", "hot"):
@@ -658,6 +668,12 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
         elif core["method"] == "copy":
             # content-sync 相当: 生成元 hash が desired と一致する場合のみ
             # in-place 上書きする（runtime が rename を禁止するため rename しない）。
+            if core.get("enabled") is False:
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "modes.yaml で content-sync 無効（enabled: false）"))
+                continue
             if not source.exists():
                 actions.append(RepairAction(
                     "sync_core_file", core["key"], str(source),
@@ -676,7 +692,7 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
                 actions.append(RepairAction(
                     "sync_core_file", core["key"], str(source),
                     str(destination), False, "配置先がディレクトリ"))
-            elif source.resolve() == destination.resolve():
+            elif destination.exists() and _same_file(source, destination):
                 continue
             else:
                 actions.append(RepairAction(
@@ -687,11 +703,23 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
     return actions
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def _overwrite_inplace(source: Path, destination: Path) -> None:
-    """content-sync 相当の in-place 上書き（rename を使わない）。"""
+    """content-sync 相当の in-place 上書き（rename を使わない・fsync）。"""
+    data = source.read_bytes()
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and _same_file(source, destination):
+        return
     with destination.open("wb") as fh:
-        fh.write(source.read_bytes())
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
     try:
         shutil.copymode(source, destination)
     except OSError:

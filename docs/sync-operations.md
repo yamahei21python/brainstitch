@@ -98,6 +98,17 @@ python3 tools/deploy_worker.py --d1-id <ID> --kv-id <ID> --rollback --apply
 ```
 
 いずれも `--apply` なしは dry-run でコマンド計画のみ表示する。
+staging は worker 名（`<name>-staging`）とコードのみ分離し、D1/KV は同じ ID を
+共有する（本番データへ書込む）。完全分離が必要なら別 D1/KV の ID を渡す。
+
+## 3-d. instance 移行メモ
+
+- GitHub App の既定名は `muse-brain-bot-<agent>`、鍵は
+  `~/.config/muse-brain/app-<agent>.pem`。従来の個別名を使っている instance は
+  `tools/github_app.py` の `APP_NAMES` / `KEY_FILES` を上書きするか、
+  ファイル名を新既定へ合わせる（合わないと dry-run に落ちる）。
+- content-sync の `enabled: false` の固定パスは、client の自動修復（copy）も
+  行わない（drift 検出のみ）。`config/modes.yaml` の `sync` を参照。
 
 ## 4. クライアント定期実行
 

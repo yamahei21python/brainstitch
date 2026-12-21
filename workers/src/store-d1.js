@@ -32,6 +32,7 @@ export function createD1Store(env) {
              VALUES (?, ?, ?, 0)
            ON CONFLICT(agent) DO UPDATE SET
              token_sha256 = excluded.token_sha256,
+             created_at = excluded.created_at,
              disabled = 0`,
         )
         .bind(agent, tokenSha256, createdAt)
@@ -89,6 +90,13 @@ export function createD1Store(env) {
         .bind(agent, start, limit)
         .first();
       return Boolean(row);
+    },
+
+    async pruneRateLimits(beforeEpoch) {
+      await db
+        .prepare("DELETE FROM rate_limits WHERE window_start < ?")
+        .bind(beforeEpoch)
+        .run();
     },
 
     async insertStatus(row) {

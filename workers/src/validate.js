@@ -116,6 +116,12 @@ export function validateDriftProposal(payload) {
   return null;
 }
 
+function isLegacyCoreKey(key) {
+  return key.startsWith("build/") || key.startsWith("agents/")
+    || key === "ownership.yaml"
+    || (key.startsWith("config/") && key !== "config/skills.yaml");
+}
+
 /** desired JSON（schema:1、生成側は GHA）の最低限の形検証。 */
 export function validateDesired(desired) {
   if (!desired || typeof desired !== "object") return "desired must be an object";
@@ -141,6 +147,9 @@ export function validateDesired(desired) {
   for (const core of desired.core_files) {
     if (!core || typeof core !== "object") return "desired.core_files[] invalid";
     if (!isNonEmptyString(core.key)) return "desired.core_files[].key missing";
+    if (isLegacyCoreKey(core.key)) {
+      return `desired.core_files legacy key: ${core.key}`;
+    }
     if (seen.core_files.has(core.key)) {
       return `desired.core_files duplicate key: ${core.key}`;
     }

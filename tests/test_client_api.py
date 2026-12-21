@@ -198,8 +198,8 @@ class TestClientApi(unittest.TestCase):
             posted = srv.state["posted"]
             self.assertEqual(posted["agent"], "TestMuse")
             self.assertNotIn("tok-secret", json.dumps(posted))
-            self.assertIsNone(client.find_forbidden(posted)
-                              if hasattr(client, "find_forbidden") else None)
+            for key in client.FORBIDDEN_KEYS:
+                self.assertNotIn(f'"{key}"', json.dumps(posted))
             client.assert_no_body(posted)
             req = srv.state["requests"][-1]
             self.assertEqual(req["authorization"], "Bearer tok-secret")

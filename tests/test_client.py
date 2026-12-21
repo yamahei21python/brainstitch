@@ -147,6 +147,30 @@ class TestRepair(unittest.TestCase):
             client.apply_repairs(actions)
             self.assertEqual((fx.home / "AGENTS.md").read_text(), "# local edits\n")
 
+    def test_copy_core_disabled_is_not_applied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(Path(tmp))
+            src_dir = fx.repo / "agents" / "TestMuse"
+            src_dir.mkdir(parents=True)
+            (src_dir / "AGENTS.md").write_text("# generated\n")
+            (fx.home / "AGENTS.md").unlink()
+            (fx.home / "AGENTS.md").write_text("# tampered\n")
+            fx.desired["core_files"] = [{
+                "key": "AGENTS.md", "sha256": sha("# generated\n"),
+                "method": "copy", "source": "agents/TestMuse/AGENTS.md",
+                "enabled": False,
+            }]
+            (fx.repo / "desired" / "TestMuse.json").write_text(
+                json.dumps(fx.desired))
+            desired, _, drifts = client.run_check(fx.cfg)
+            actions = client.plan_repairs(fx.cfg, desired, drifts)
+            sync = [a for a in actions if a.kind == "sync_core_file"]
+            self.assertEqual(len(sync), 1)
+            self.assertFalse(sync[0].applicable)
+            self.assertIn("enabled: false", sync[0].note)
+            client.apply_repairs(actions)
+            self.assertEqual((fx.home / "AGENTS.md").read_text(), "# tampered\n")
+
     def test_copy_core_file_content_sync_repair(self):
         with tempfile.TemporaryDirectory() as tmp:
             fx = Fixture(Path(tmp))
@@ -244,6 +268,15 @@ class TestConfigAndStatus(unittest.TestCase):
         }
         with self.assertRaises(client.ClientError):
             client.validate_desired(dup)
+        legacy = {
+            "schema": 1, "commit": "x", "agent": "A",
+            "hooks": [],
+            "core_files": [{"key": "build/AGENTS.A.md", "sha256": sha("x"),
+                            "method": "copy"}],
+            "scripts": [],
+        }
+        with self.assertRaises(client.ClientError):
+            client.validate_desired(legacy)
 
     def test_hook_registry_poll_mismatch_and_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -99,8 +99,15 @@ def issue(api_base: str, token: str, agent: str,
             raise AdminError("response missing token")
         out = Path(out).expanduser()
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(plain + "\n", encoding="utf-8")
-        out.chmod(0o600)
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fd = -1
+                fh.write(plain + "\n")
+        finally:
+            if fd >= 0:
+                os.close(fd)
         return {"agent": result.get("agent"), "created_at":
                 result.get("created_at"), "token_saved_to": str(out)}
     return result

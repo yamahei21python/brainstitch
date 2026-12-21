@@ -239,6 +239,10 @@ export function createHandler({
           return json(405, { error: "method not allowed" });
         }
         if (auth.role !== "admin") return json(403, { error: "forbidden" });
+        if (store.pruneRateLimits) {
+          await store.pruneRateLimits(
+            Math.floor(now().getTime() / 1000) - 3600);
+        }
         const agents = await store.listAgents();
         const rows = [];
         for (const a of agents) {

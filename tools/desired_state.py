@@ -18,7 +18,8 @@ repo の現在状態から、agent が収束すべき姿を sha256 hash 一覧 J
                  "sha256": "<sha256>"}, ...],
     "core_files": [{"key": "<home相対の固定パス>", "sha256": "<sha256>",
                     "method": "symlink|copy|hot",
-                    "source": "<repo相対の生成元>"}, ...]
+                    "source": "<repo相対の生成元>",
+                    "enabled": true/false}, ...]
   }
 
 core_files は link.fixed_path_map の固定パス対応表（home 相対キー）を
@@ -106,25 +107,29 @@ def build_desired_state(repo: Path, agent: str,
                 rel = path.relative_to(repo).as_posix()
                 scripts.append({"path": rel, "sha256": sha256_file(path)})
 
-    from link import SYNC_KEYS, fixed_path_map, load_sync_modes, render
+    from link import (SYNC_KEYS, _content_source, fixed_path_map,
+                      load_sync_modes, render)
     if render_build:
         render(repo, agent)
     modes = load_sync_modes(repo, agent)
     home_root = Path("/")
     core_files: list[dict] = []
     for entry in fixed_path_map(repo, home_root, agent):
-        target = entry["target"]
+        key = entry["fixed"].relative_to(home_root).as_posix()
+        sync_key = SYNC_KEYS.get(key)
+        target = (_content_source(repo, agent, entry, sync_key)
+                  if sync_key else entry["target"])
         digest = sha256_file(target)
         if not digest:
             continue  # 実在しない生成元は捏造しない
-        key = entry["fixed"].relative_to(home_root).as_posix()
-        mode = modes.get(SYNC_KEYS.get(key) or "") or {}
+        mode = modes.get(sync_key or "") or {}
         method = _METHOD_MAP.get(mode.get("method"), "copy")
         try:
             source = target.relative_to(repo).as_posix()
         except ValueError:
             source = None
-        row = {"key": key, "sha256": digest, "method": method}
+        row = {"key": key, "sha256": digest, "method": method,
+               "enabled": bool(mode.get("enabled", True))}
         if source is not None:
             row["source"] = source
         core_files.append(row)
