@@ -1,0 +1,5 @@
+# agent が動くホスト一覧（サンプル。実ホスト名・実アドレスは書かない）
+hosts:
+  - name: example-host
+    role: primary
+    agent: example-agent

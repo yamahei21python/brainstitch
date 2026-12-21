@@ -1,0 +1,20 @@
+name: paste_ready_agent_handoff
+title: Paste-Ready Agent Handoff
+description: Write a self-contained AI指示文 the user can paste into another AI, Muse or chat that has none of this context, with the full source material embedded, including when one step is blocked on an account only another agent can use.
+category: Work and knowledge
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:2bf28e2d-1ea3-42cc-9bf3-404799ffef20
+  - message:assistant-msg-01a273cd-e61a-70f6-985f-f1f1453b33e7
+  - message:ce85acf6-c0b5-4a3e-b7f7-701d6c0b3376
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one paste-ready instruction for another AI appears in evidence and it embeds the full source material in the single handed-over text or file, with no receiver searching for missing material and no user having to append the source. A window with no such handoff is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'On 2026-12-14 the user asked for an AI指示文 to publish a memo through another agent (message:2bf28e2d-1ea3-42cc-9bf3-404799ffef20). The assistant called the text paste-ready but left the memo body out and told the user to paste it after the instruction (message:assistant-msg-01a273cd-e61a-70f6-985f-f1f1453b33e7), so the receiving agent had no source material and the user had to bring back its error log (message:ce85acf6-c0b5-4a3e-b7f7-701d6c0b3376). The user-made commission-brief skill covers research and experiment briefs with acceptance criteria, not a faithful-reproduction handoff carrying source material to a context-free agent, and skill search found no skill for it. This skill owns embedding the source, the do-not-search line, masking checks and the completion report form.'
+  needs_review: false
+  review_after: 2027-01-13T21:50:00+09:00
+  reviewed_at: 2026-12-14T21:50:00+09:00

@@ -1,0 +1,20 @@
+[Unit]
+Description=Local SearXNG search engine (muse search stack)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=HTTP_PROXY=http://hatch-egress-proxy:3128
+Environment=HTTPS_PROXY=http://hatch-egress-proxy:3128
+Environment=NO_PROXY=localhost,127.0.0.1
+WorkingDirectory=/home/<user>/workspace/search-stack/searxng-src
+Environment=SEARXNG_SETTINGS_PATH=/home/<user>/workspace/search-stack/searxng/settings.yml
+EnvironmentFile=/home/<user>/workspace/search-stack/state/searxng.env
+ExecStart=/home/<user>/workspace/search-stack/venv/bin/python -m searx.webapp
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

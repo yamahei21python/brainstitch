@@ -1,0 +1,66 @@
+# 中央実行基盤アーキテクチャ
+
+統一化・自動化・OSS化（親チケット #72）の中央実行基盤。設計チケットは #74、
+担保設計は #73。
+
+## 構成（B案）
+
+- **GitHub repo = 唯一の正本**。desired state（望ましい状態）は git commit で
+  版管理し、Workers 側に正本を作らない。
+- **GHA = 重い決定論バッチ**。curator publish（`.github/workflows/curator.yml`、
+  6時間毎）、validate、PR CI（`validate-pr.yml`）、export 検査。
+- **Cloudflare Workers = 同期API層**（`workers/`）。REST 土台＋MCP ラッパー。
+  desired 配布は KV キャッシュ、status 受付・保存は D1、適合判定もここ。
+  status には hash とメタデータのみを送り、本文は送らない（サーバ側でも拒否）。
+- **各 agent = 薄いクライアント**（`tools/client.py`）。取得→適用→報告のみ。
+  agent 固有値は `agent.env` に分離する。
+
+## 無料運用の前提
+
+- GitHub Pro は使わない。private repo の GHA 無料枠（約2,000分/月）と
+  Workers 無料枠の範囲で設計する。書込は KV でなく D1 に寄せる。
+- public repo（OSS 側）では Actions 分数と branch protection が無料で使える。
+  コード側の保護はそちらで効かせる。
+- private 側 main 直接 push は事後検知（validate-audit＋direct-push 監査）のまま。
+
+## OSS の形（データは他で作ってね方式）
+
+- public repo: コード・テンプレートのみ。`tools/export_public.py` が
+  allowlist 方式で公開用ツリーを生成し、個人情報検査に 1 件でも当たれば止まる。
+- 実データは利用者各自の private instance で作る（`fixtures/sample-instance/`
+  が最小サンプル）。
+- ライセンス（#63）と公開名（#71）は未決。LICENSE は未同梱。
+
+## AI 非依存の原則
+
+- データ形式は Markdown/YAML/JSON＋git。特定 AI の内部形式に依存しない。
+- 中央 API は REST＋MCP（標準プロトコル）。クライアントは差し替え可能な
+  アダプタで、Muse 以外の AI でも運用できる。
+- Muse 固有の制約（write ツール必須、hook 登録、wake）はアダプタ層に
+  閉じ込め、コア（正本・判定・生成）に入れない。
+- スキーマは版管理し（desired/status とも `schema: 1`）、データを残したまま
+  中央基盤だけ組み替えられる。
+
+## 移行フェーズ
+
+0. curator 中央化（GHA schedule 本番化、各 agent の curator hook 停止は
+   各自導入時。手順は `docs/adoption-guide.md`）
+1. desired state 生成・配布（`tools/desired_state.py`、書き換え検知は
+   `tools/client.py check`）
+2. Workers API 導入（status 一元化、停止時は repo 直接取得へフォールバック）
+3. 自動修復（dry-run 既定）と正本 PR 化（drift-proposal）
+4. MCP ラッパー（`workers/` に同居済み）
+5. OSS 整備（export、fixture、公開用 README、CONTRIBUTING 等）
+
+## デプロイ手順（Workers、未実施）
+
+`workers/README.md` 参照。要点: D1/KV 作成 → `wrangler.toml` の
+プレースホルダ置換 → `schema.sql` 適用 → agent 登録（トークンは hash のみ）
+→ secret 投入 → `wrangler deploy`。Cloudflare アカウントは実施記録
+カレンダーと同じ名義。デプロイ用クレデンシャルが手元に無いため実デプロイは
+未実施。
+
+## 各 agent の導入
+
+`docs/adoption-guide.md` のコピペ手順どおり。検証は
+`tools/verify_adoption.py`。

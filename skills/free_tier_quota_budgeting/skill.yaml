@@ -1,0 +1,22 @@
+name: free_tier_quota_budgeting
+title: Free Tier Quota Budgeting
+description: Budget free tier quota before a large batch so the batch fits the day, splits across days, or moves to a lane with quota left.
+category: Work and knowledge
+include_in_prompt: false
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - chunk_handoff Gemini quota exhaustion 2026-11-13T11:31:28Z transcription
+  - chunk_handoff delegated probe 429 2026-11-13T14:32:16Z zero output
+  - ~/workspace/custom-connectors/custom.gemini/CONNECTOR.md Limits
+  - ~/MEMORY.md Gemini lanes Lite 500 per day premium Flash 20 per day
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one large free tier batch appears in evidence and it shows a quota estimate before starting with the batch split or scheduled to fit remaining quota, and no batch stalls mid run on a quota error or returns zero output from a quota error. A window with no large free tier batch is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'Two quota hits on 2026-11-13 share one mechanism that no existing skill covers. A transcription batch of 997 own items plus 278 quoted items ran past the 500 per day Lite limit and the 25 per day transcription model limit and stalled at 681 of 997 plus 275 of 278 before falling back to Muse vision and local Whisper. A delegated probe later the same day hit 429 on gemini-3.5-flash-lite and on gemini-3.1-flash-lite and returned zero output with reset near 11/14 17:00 JST. The custom.gemini connector doc only says a generation call spends free tier quota and to keep verification prompts trivial, with no pre-flight estimate, no split rule and no 429 handling. Resumable save design covers checkpointing after a run starts, not sizing a batch against quota before it starts. Checked and rejected: the 120 terminal tool failures carry call ids only with no error text; the FRED User-Agent trap, the Cloudflare 524, the GitHub cron congestion and the created_at release trap are single occurrences or already codified in MEMORY.md and AGENTS.md; the 4 managed learned skills are below the 10 skill consolidation trigger and inside their measurement windows; no recovered notes or amendments await review.'
+  needs_review: false
+  review_after: 2026-12-14T00:44:40.897058+00:00
+  reviewed_at: 2026-11-14T00:44:40.897058+00:00
+  run_id: sirun_70a4186f0e77420588d7719ee0ab57c0

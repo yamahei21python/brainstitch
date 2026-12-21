@@ -1,0 +1,14 @@
+# muse-brain instance 全体設定（サンプル。値はすべてプレースホルダ）
+phase: 0
+hot_budget_kb:
+  target_total: 14.7
+  cap_total: 16.0
+people_index_top_n: 20
+volatile_tags: [price, cost, deadline, expiry, schedule, availability, status]
+managed_skills: []
+inbox_max_per_run: 200
+backup_ttl_days: 14
+
+# 保護パス PR を approve できる人間アカウント（自分の値に置き換える）
+human_login: example-user
+repo_slug: example-user/example-brain

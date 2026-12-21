@@ -1,0 +1,25 @@
+name: timetable_first_local_transit
+title: Timetable First Local Transit
+description: Check the actual timetable for the travel date before giving a local transit route to a fixed departure, with a buffer for an unfamiliar place.
+category: Travel and local plans
+include_in_prompt: false
+amends:
+  skill: trip_transport
+  reviewed_revision: 7db15b55544281e5b4c61c5a7ace94d871ec67244924a0ee6312359cfa0ef1ba
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:fdfdea66-2372-4cbc-80ab-2762c5b448c4
+  - message:assistant-msg-01a26a43-2afd-716b-871b-0688b68dde9c
+  - message:79c670c1-9dfe-4aab-bfe2-404b9992097f
+  - message:a60e1a4f-6b55-41be-a746-cf17a5af9b39
+  - message:86f6550b-3597-408a-8758-bc6b92b7108b
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one local transit route to a fixed departure appears in evidence and the first answer gives timetable checked departure and arrival times for the travel date with a stated buffer, and the user does not have to ask for a recheck or an earlier option. A window with no such route is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'On 2026-12-12 the user asked for the route to the airport for the next day flight (message:fdfdea66-2372-4cbc-80ab-2762c5b448c4) and the first answer gave rounded approximate leg times from memory (message:assistant-msg-01a26a43-2afd-716b-871b-0688b68dde9c). The user replied asking for a recheck (message:79c670c1-9dfe-4aab-bfe2-404b9992097f), then asked for an earlier option because it was a first visit to that airport (message:a60e1a4f-6b55-41be-a746-cf17a5af9b39), then asked for ten minutes earlier again (message:86f6550b-3597-408a-8758-bc6b92b7108b). The timetable checked route differed from the estimate and arrived later than the estimate implied. The base trip_transport skill covers comparing modes with navigation estimates and live departures for booking, but does not require a timetable check for the actual date and day type before the first answer on a local transit leg to a fixed departure, nor a larger buffer for an unfamiliar airport or station. This amendment adds only that correction. Checked and not proposed in this run: the ambiguous short word taberu was disambiguated correctly, the Kaggle queue probes were answered from a fresh check, the 22 failed tool calls carry call ids only with no error text, and no recovered notes or amendments await review.'
+  needs_review: false
+  review_after: 2027-01-11T22:06:00+09:00
+  reviewed_at: 2026-12-12T22:06:00+09:00

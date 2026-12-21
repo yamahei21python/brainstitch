@@ -1,0 +1,249 @@
+// Workers API のテスト（node --test、外部依存なし）。
+// store はインメモリ実装を注入し、REST / MCP / 認証 / 検証を検証する。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+import { createHandler } from "../src/router.js";
+import { createMemoryStore } from "../src/store-memory.js";
+import { sha256Hex, timingSafeEqualHex } from "../src/auth.js";
+import { checkConformance, validateStatusPayload } from "../src/validate.js";
+
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+
+const DESIRED = {
+  schema: 1,
+  commit: "abc1234",
+  generated_at: "2026-12-21T00:00:00Z",
+  agent: "TestMuse",
+  hooks: [{ id: "muse-brain-heal", poll_sec: 300, script_sha256: sha("heal") }],
+  core_files: [{ key: "AGENTS.md", sha256: sha("agents"), method: "symlink" }],
+  scripts: [{ path: "tool.sh", sha256: sha("tool v1") }],
+};
+
+function conformingStatus(overrides = {}) {
+  return {
+    schema: 1,
+    agent: "TestMuse",
+    reported_at: "2026-12-21T00:01:00Z",
+    desired_commit: "abc1234",
+    conformance: "ok",
+    drifts: [],
+    measured: {
+      scripts: [{ path: "tool.sh", exists: true, sha256: sha("tool v1") }],
+      core_files: [{ key: "AGENTS.md", exists: true, sha256: sha("agents") }],
+      hooks: [{
+        id: "muse-brain-heal", script_exists: true,
+        script_sha256: sha("heal"), registered: true, poll_sec: 300, enabled: true,
+      }],
+    },
+    ...overrides,
+  };
+}
+
+async function setup() {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token"), OtherMuse: sha("other-token") },
+    desired: { TestMuse: DESIRED },
+  });
+  const handler = createHandler({
+    store,
+    adminTokenHash: sha("admin-token"),
+    now: () => new Date("2026-12-21T00:02:00Z"),
+  });
+  return { store, handler };
+}
+
+function req(path, { method = "GET", token, body } = {}) {
+  return new Request(`https://sync.example${path}`, {
+    method,
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+test("auth helpers: sha256 and timing-safe compare", async () => {
+  assert.equal(await sha256Hex("agent-token"), sha("agent-token"));
+  assert.equal(timingSafeEqualHex(sha("a"), sha("a")), true);
+  assert.equal(timingSafeEqualHex(sha("a"), sha("b")), false);
+  assert.equal(timingSafeEqualHex(sha("a"), "short"), false);
+});
+
+test("health is public, everything else requires auth", async () => {
+  const { handler } = await setup();
+  const health = await handler(req("/v1/health"));
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).ok, true);
+
+  assert.equal((await handler(req("/v1/desired?agent=TestMuse"))).status, 401);
+  assert.equal(
+    (await handler(req("/v1/desired?agent=TestMuse", { token: "wrong" }))).status,
+    401,
+  );
+  assert.equal((await handler(req("/nope", { token: "agent-token" }))).status, 404);
+});
+
+test("GET /v1/desired is scoped to own agent, admin can read any", async () => {
+  const { handler } = await setup();
+  const own = await handler(req("/v1/desired?agent=TestMuse", { token: "agent-token" }));
+  assert.equal(own.status, 200);
+  assert.equal((await own.json()).commit, "abc1234");
+
+  const other = await handler(req("/v1/desired?agent=TestMuse", { token: "other-token" }));
+  assert.equal(other.status, 403);
+
+  const admin = await handler(req("/v1/desired?agent=TestMuse", { token: "admin-token" }));
+  assert.equal(admin.status, 200);
+
+  const missing = await handler(req("/v1/desired?agent=OtherMuse", { token: "admin-token" }));
+  assert.equal(missing.status, 404);
+});
+
+test("POST /v1/status stores report and drift events", async () => {
+  const { store, handler } = await setup();
+  const drifted = conformingStatus({
+    conformance: "drift",
+    drifts: [{
+      kind: "script", target: "tool.sh", reason: "hash_mismatch",
+      expected_sha256: sha("tool v1"), actual_sha256: sha("tampered"),
+    }],
+  });
+  drifted.measured.scripts[0].sha256 = sha("tampered");
+
+  const res = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: drifted,
+  }));
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.conformance, "drift");
+  assert.equal(store._statuses.length, 1);
+  assert.equal(store._driftEvents.length, 1);
+  assert.equal(store._driftEvents[0].target, "tool.sh");
+
+  // 他 agent 名義の報告は拒否
+  const forged = await handler(req("/v1/status", {
+    method: "POST", token: "other-token", body: conformingStatus(),
+  }));
+  assert.equal(forged.status, 403);
+});
+
+test("status payload with body content is rejected", async () => {
+  const { handler } = await setup();
+  const withBody = conformingStatus();
+  withBody.measured.scripts[0].body = "file contents here";
+  assert.match(validateStatusPayload(withBody), /forbidden key/);
+
+  const res = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: withBody,
+  }));
+  assert.equal(res.status, 400);
+});
+
+test("GET /v1/status history and admin overview", async () => {
+  const { handler } = await setup();
+  await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  const history = await handler(req("/v1/status?agent=TestMuse", { token: "agent-token" }));
+  assert.equal(history.status, 200);
+  assert.equal((await history.json()).statuses.length, 1);
+
+  // agent 省略（全件）は admin のみ
+  assert.equal((await handler(req("/v1/status", { token: "agent-token" }))).status, 403);
+  assert.equal((await handler(req("/v1/status", { token: "admin-token" }))).status, 200);
+});
+
+test("POST /v1/drift-proposal", async () => {
+  const { store, handler } = await setup();
+  const res = await handler(req("/v1/drift-proposal", {
+    method: "POST", token: "agent-token",
+    body: {
+      agent: "TestMuse", kind: "script", target: "tool.sh",
+      proposed_sha256: sha("tool v2"), reason: "local fix worth adopting",
+    },
+  }));
+  assert.equal(res.status, 201);
+  assert.equal(store._driftProposals.length, 1);
+  assert.equal(store._driftProposals[0].state, "open");
+
+  const bad = await handler(req("/v1/drift-proposal", {
+    method: "POST", token: "agent-token",
+    body: { agent: "TestMuse", kind: "script", target: "tool.sh", body: "x" },
+  }));
+  assert.equal(bad.status, 400);
+});
+
+test("checkConformance re-detects tampering server-side", () => {
+  const ok = checkConformance(DESIRED, conformingStatus().measured);
+  assert.equal(ok.conformance, "ok");
+
+  const tampered = conformingStatus().measured;
+  tampered.scripts[0].sha256 = sha("tampered");
+  tampered.hooks[0].poll_sec = 60;
+  const result = checkConformance(DESIRED, tampered);
+  assert.equal(result.conformance, "drift");
+  assert.deepEqual(
+    result.drifts.map((d) => d.reason).sort(),
+    ["hash_mismatch", "poll_mismatch"],
+  );
+});
+
+test("MCP: initialize, tools/list, tools/call", async () => {
+  const { handler } = await setup();
+  const rpc = (body, token = "agent-token") =>
+    handler(req("/mcp", { method: "POST", token, body }));
+
+  const init = await (await rpc({
+    jsonrpc: "2.0", id: 1, method: "initialize",
+    params: { protocolVersion: "2025-03-26" },
+  })).json();
+  assert.equal(init.result.serverInfo.name, "muse-brain-sync");
+
+  const list = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+  assert.deepEqual(
+    list.result.tools.map((t) => t.name),
+    ["get_desired_state", "report_status", "check_conformance", "get_status_history"],
+  );
+
+  const desired = await (await rpc({
+    jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name: "get_desired_state", arguments: { agent: "TestMuse" } },
+  })).json();
+  assert.equal(desired.result.structuredContent.commit, "abc1234");
+  assert.equal(desired.result.isError, false);
+
+  const reported = await (await rpc({
+    jsonrpc: "2.0", id: 4, method: "tools/call",
+    params: { name: "report_status", arguments: { status: conformingStatus() } },
+  })).json();
+  assert.equal(reported.result.structuredContent.ok, true);
+
+  const conformance = await (await rpc({
+    jsonrpc: "2.0", id: 5, method: "tools/call",
+    params: { name: "check_conformance", arguments: { agent: "TestMuse" } },
+  })).json();
+  assert.equal(conformance.result.structuredContent.conformance, "ok");
+
+  const history = await (await rpc({
+    jsonrpc: "2.0", id: 6, method: "tools/call",
+    params: { name: "get_status_history", arguments: { agent: "TestMuse", limit: 5 } },
+  })).json();
+  assert.equal(history.result.structuredContent.statuses.length, 1);
+
+  // 権限外 agent は tool error になる（JSON-RPC 自体は成功）
+  const forbidden = await (await rpc({
+    jsonrpc: "2.0", id: 7, method: "tools/call",
+    params: { name: "get_desired_state", arguments: { agent: "OtherMuse" } },
+  })).json();
+  assert.equal(forbidden.result.isError, true);
+
+  // 通知は 202、未知メソッドは JSON-RPC error
+  const notification = await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.equal(notification.status, 202);
+  const unknown = await (await rpc({ jsonrpc: "2.0", id: 8, method: "nope" })).json();
+  assert.equal(unknown.error.code, -32601);
+});

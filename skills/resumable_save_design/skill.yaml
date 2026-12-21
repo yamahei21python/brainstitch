@@ -1,0 +1,22 @@
+name: resumable_save_design
+title: Resumable Save Design
+description: Design long saves so an interruption loses at most one small window and the run resumes from a durable checkpoint.
+category: Work and knowledge
+include_in_prompt: false
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - ~/AGENTS.md Persistence design rule (user, 2026-11-04)
+  - ~/MEMORY.md 2026-11-04 WIN-07 entry
+  - scheduler_job:rag13-rerun-after-quota-reset-20261104
+  - load_evidence evidence_gate watermark 2026-11-03T02:10:06.052717+00:00
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one long save job appears in evidence, it checkpoints and resumes without duplication, and no all-or-nothing bulk-save total loss recurs. A window with no long save job is inconclusive rather than a pass.
+    window_days: 30
+  needs_review: false
+  rationale: Two independent total losses in the same window share one mechanism. The WIN-07 seed processed about 400 candidates and then lost everything when one record with a gross profit near negative 2 times 10 to the 30th dollars exceeded the ledger amount cap inside a single all-or-nothing bulk save, and a rerun inside the same transaction frame lost everything again. The rebuilt run used 10-block windows with independent commits and a ledger maximum block checkpoint and persisted 1705 transactions and 2056 breakdowns with the bad record isolated. RAG-13 is the same pattern a second time, with 727 chunks lost after a quota hit left a zero byte cache and no durable progress. The standing note in AGENTS.md records the rule in one line but gives no reusable method for window sizing, idempotent replay, bad record quarantine, or a resume proof test, and no existing skill found by skill search covers resumable save design. This skill supplies that method without duplicating the commission-brief skill, which already covers brief numbers and platform premises.
+  review_after: 2026-12-04T01:54:40.812674+00:00
+  reviewed_at: 2026-11-04T01:54:40.812674+00:00
+  run_id: sirun_25e5804c64df42f3a85111fe0d22723f

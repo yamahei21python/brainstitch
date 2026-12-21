@@ -1,0 +1,5 @@
+name: "last30days"
+title: "last30days — 直近30日の横断調査（X抜き）"
+description: "Research what people said in the last 30 days across Reddit, Hacker News, GitHub, YouTube (via yt-dlp), Polymarket and web, scored by engagement. X/Twitter is excluded by local rule (no X login, no X API key; X research goes through muse-xkit/Apify). Use when the user asks 直近30日 / 最近みんな何て言ってる / RedditやHNの反応 for a topic, product or person. Always run via ~/workspace/bin/last30days wrapper, which enforces the X exclusion. Local rules in LOCAL_NOTES.md override upstream defaults."
+category: "Research"
+include_in_prompt: true

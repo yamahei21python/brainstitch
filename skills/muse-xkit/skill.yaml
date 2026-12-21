@@ -1,0 +1,5 @@
+name: "muse-xkit"
+title: "muse-xkit — X Research (login-free)"
+description: "Read X (Twitter) without an API key or account cookies — read posts, comments, timelines, search X in five languages, trends and keyword velocity via free public channels (FxEmbed, Nitter, local SearXNG, Exa). Use when the user shares an x.com link, asks what people on X are saying, wants replies, an account's recent posts, or X trends. Local rules in LOCAL_NOTES.md override upstream defaults."
+category: "Research"
+include_in_prompt: true

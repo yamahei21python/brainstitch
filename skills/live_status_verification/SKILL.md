@@ -1,0 +1,63 @@
+# Live Status Verification
+
+## Check the live state fresh in the same turn
+
+- Run a direct liveness check in the same turn before you report a service or a run as up, serving, stable, or still running.
+
+- Name the check you ran and its result and its time in the report so the user can see the report rests on a fresh check.
+
+- Treat a check from an earlier turn as stale and rerun it when the state could have changed since that check.
+
+- Treat a launch confirmation, a start command, or a process that was alive earlier as evidence that the work started, never as evidence that it is still running.
+
+- Check the external path the user will use when the claim is about external reachability, such as a health endpoint reached from the machine that will call it.
+
+## Report only what the fresh check showed
+
+- Report a deletion, a cancellation, or a shutdown as done only after the command returns a success response for that exact target.
+
+- Read the success response before you write the report and quote its identifying detail, such as the stopped time or the returned status.
+
+- Re-check the target when the command argument was wrong or the response does not name the target, and say the action is unconfirmed until the re-check passes.
+
+- Count quota, time, or money spent by the verified stop time, never by the time you first believed the run had ended.
+
+## Wait for the final result before you report completion
+
+- Wait for the final batch, the final export, or the final test output before you report counts, totals, or a pass.
+
+- Mark numbers from a partial batch as partial and do not present them as the final result.
+
+- Recompute a count after the final output arrives and correct the earlier report when the final count differs.
+
+- Say the work is still running when the final output has not arrived, even when an interim summary looks complete.
+
+## Keep a synced display honest
+
+- Mark an optimistic change on a dashboard or space as unconfirmed, visibly distinct from settled items, until a re-fetch confirms the item exists in its new state, and restore the original display with a short reason when the write fails.
+
+- Judge staleness by the last successful check time, not by the last change time, so a source that was checked and unchanged never raises a stale warning, and warn or block edits only when checking itself has stopped.
+
+- Show each source's fetched-at time as a fixed clock time, never as a per-second ticking age, and make clear which source each time belongs to when sources sync at different rates.
+
+- Keep raw internal errors off the screen entirely, including paths, socket names, command lines and provider URLs, and show one short plain message in the user's language instead.
+
+- Retry a transient communication failure automatically, checking existence before a retried create so nothing duplicates, and show the error only after retries fail.
+
+- Make every error banner dismissible, expire it after a bounded time or on the next success, and never show a loading state and a failure message for the same fetch at once.
+
+- Treat same-name items appearing on both sides of a move as a state to judge, temporary or genuine, and block further moves of that item until it resolves so copies do not multiply.
+
+## Available connectors
+
+- Use `muse.connector_search` to find other connectors and `muse.skill_search` to find related skills.
+
+- If nothing here fits, look on the web for a maintained API or MCP server and set it up with [Custom Connectors and MCPs](/opt/muse/skills/custom-connector-setup/SKILL.md), or build a custom connector.
+
+## Alternatives for better results
+
+- Keep a short liveness probe beside a long run so a later status question is answered from a recent probe instead of a new investigation.
+
+- Ask the delegate or the service for a status endpoint or a completion marker in the brief so acceptance has one direct check to run.
+
+- Record the last verified time beside every long-running item on a status board so a stale entry is visible before anyone quotes it.

@@ -1,0 +1,134 @@
+version: 2
+# 規則: 非 human writer について、(writer, path) の allow は排他。
+# validate が重複 allow を error とする。{agent} は identity の agent に展開。
+# 構文: glob（** / *）。@section / @new は廃止。
+# Mode A/B の排他は config/modes.yaml で解決する（有効 ownership）。
+writers:
+  human:
+    mode: manual
+    allow: ["**"]
+    exclude:
+      - "memory/facts/**"
+      - "memory/entities/**"
+      - "memory/topics/projects/**"
+      - "index/**"
+  agent:
+    # agent固有ファイルは本人が書く。USER.md は memory-job/postprocess、
+    # config/skills.yaml は muse-body、alignment 生成物は alignment-* が正。
+    allow:
+      - "agents/{agent}/inbox/**"
+      - "agents/{agent}/AGENTS.overlay.md"
+      - "agents/{agent}/IDENTITY.md"
+      - "agents/{agent}/SOUL.md"
+      - "agents/{agent}/TOOLS.md"
+      - "decisions/**"
+  muse-body:
+    allow:
+      - "agents/{agent}/memory/sources/recent.md"
+      - "agents/{agent}/config/skills.yaml"
+  memory-job:
+    allow:
+      - "agents/{agent}/memory/sources/index.md"
+      - "agents/{agent}/USER.md"
+      - "agents/{agent}/memory/topics/**"
+  memory-postprocess:
+    allow:
+      - "agents/{agent}/memory/sources/index.md"
+      - "agents/{agent}/memory/archive/**"
+      - "agents/{agent}/USER.md"
+  people-job:
+    allow:
+      - "agents/{agent}/memory/people/<slug>.md"
+      - "agents/{agent}/memory/groups/<slug>.md"
+  people-postprocess:
+    allow:
+      - "agents/{agent}/memory/people/INDEX.full.md"
+      - "agents/{agent}/memory/groups/INDEX.full.md"
+      - "agents/{agent}/memory/people/INDEX.hot.md"
+      - "agents/{agent}/memory/groups/INDEX.hot.md"
+  alignment-job:
+    allow:
+      - "agents/{agent}/alignment/derived/**"
+      - "agents/{agent}/alignment/repair/**"
+      - "agents/{agent}/alignment/topics/**"
+  alignment-postprocess:
+    allow:
+      - "agents/{agent}/alignment/SYNTHESIS.md"
+      - "agents/{agent}/alignment/SUMMARY.source.md"
+  shopping-job:
+    designated: MacMuse
+    allow: ["memory/entities/preferences/shopping/**"]
+  travel-job:
+    designated: MacMuse
+    allow: ["memory/entities/preferences/travel/**"]
+  skill-improvement-job:
+    designated: TBD
+    allow: []
+  curator:
+    allow:
+      - "memory/facts/**"
+      - "memory/entities/people/**"
+      - "memory/entities/groups/**"
+      - "memory/entities/PEOPLE_INDEX.md"
+      - "memory/topics/projects/**"
+      - "index/**"
+      - "agents/*/inbox/**"
+    exclude:
+      - "memory/entities/preferences/**"
+  # --- #55: 未定義パスへの writer 追加（2026-12-21） ---
+  # designated（担当agent）の確定が要るものは案をコメントに書き、
+  # ここでは確定しない。designated 無し = 役割名のみで、書込は
+  # 通常の PR / gate 経路（保護パスは承認必須）を通る前提。
+  # 案: skills 集約担当を designated にする。managed 8本を
+  # skill-improvement-job へ分ける場合は skills/** 一括と重なるため、
+  # その時点で本 writer の allow を分割すること（現状 job 側は空）。
+  skills-maintainer:
+    allow: ["skills/**"]
+  # 案: connectors 文書と helper 配布物を同じ担当にする
+  # （manifest 生成物 connectors/manifest.yaml もここに含まれる）。
+  connectors-maintainer:
+    allow:
+      - "connectors/**"
+      - "tools-dist/connectors/**"
+  # tools-dist は connectors 分を除いて明示列挙する（排他検査は
+  # exclude を見ないため ** 一括にしない）。新しい配布物を足したら
+  # ここへ1行追加する。
+  dist-maintainer:
+    allow:
+      - "tools-dist/agent-watch/**"
+      - "tools-dist/agy-deliver/**"
+      - "tools-dist/delegate-launch/**"
+      - "tools-dist/heal-watch/**"
+      - "tools-dist/hooks/**"
+      - "tools-dist/last30days/**"
+      - "tools-dist/local-search/**"
+  registry-maintainer:
+    allow: ["tools-registry/**"]
+  code-maintainer:
+    allow:
+      - "tools/**"
+      - "tests/**"
+      - "fixtures/**"
+      - "workers/**"
+      - "hooks/**"
+  docs-maintainer:
+    allow:
+      - "docs/**"
+      - "rules/**"
+      - "templates/**"
+      - "README.md"
+      - "USER.md"
+  # 保護パスの設定系。案: designated は置かず、gate の人間承認で守る。
+  config-maintainer:
+    allow:
+      - "config/**"
+      - ".github/**"
+      - "ownership.yaml"
+      - "AGENTS.md"
+      - ".gitignore"
+  # 意図的に未定義のまま（human のみ）:
+  # - memory/approvals/**（人間承認ファイル。非human writer を置かない）
+  # - memory/entities/preferences/** のうち shopping/travel 以外
+  #   （designated 担当が決まるまで human のみ）
+  # - memory/topics/** のうち projects 以外、memory/ 直下のその他
+  #   （curator へ寄せるか要判断）

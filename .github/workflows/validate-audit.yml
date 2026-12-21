@@ -1,0 +1,41 @@
+name: validate-audit
+# 既定で唯一の GHA（DESIGN §5.9）。6h毎に main を独立検証する。index は書き換えない。
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: validate-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      # Action は commit SHA pin（DESIGN §5.9）。更新時は SHA を確認すること。
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: install deps
+        run: python3 -m pip install --quiet "pyyaml==6.0.1"
+      - name: render
+        run: python3 tools/link.py render --all --repo .
+      - name: validate (repo-only)
+        run: python3 tools/validate.py --repo-only --repo .
+      # App側ゲート代替（docs/gate.md）: Ruleset が使えないため main 直接
+      # push は事後検知のみ。疑いがあれば Issue 化する（dedupe は既存検索）。
+      - name: direct-push audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! python3 tools/gate.py audit-direct --repo . --count 20 > /tmp/gate.json; then
+            cat /tmp/gate.json
+            existing=$(gh issue list --search "direct-push-audit in:title" --state open --json number --jq length)
+            if [ "$existing" = "0" ]; then
+              gh issue create --title "direct-push-audit: main 直接pushの疑い" \
+                --body "$(cat /tmp/gate.json)"
+            fi
+            exit 1
+          fi

@@ -1,0 +1,13 @@
+name: "agent_liaison_email"
+title: "Email Liaison With Another Agent"
+description: "Hand work to another Muse or agent by email in short messages it can act on, when a long pasted document may not get through."
+category: "Communication"
+include_in_prompt: true
+amends:
+  skill: email_management
+  reviewed_revision: 0f08e5a6f7bbd9597d039f2adcfe85b9155f8697c80cfbb85010d5f96781f3ec
+skill_improvement:
+  managed: true
+  status: active
+  history:
+    - "2026-12-14 created after a long memo pasted into one liaison email stopped at the receiving agent safety check, and a short request plus reproduction method and separate source links got the work done"

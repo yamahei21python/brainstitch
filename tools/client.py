@@ -1,0 +1,679 @@
+#!/usr/bin/env python3
+"""muse-brain 薄いクライアント（中央実行基盤 B案）。
+
+GitHub repo=正本 / GHA=バッチ / Cloudflare Workers=同期API に対して、
+各 agent 側で動く最小クライアント。Muse 固有の前提を持たず、
+Python 3.10+ 標準ライブラリのみで動く（他の AI / 素の cron からも実行可）。
+
+やること:
+  1. desired state（あるべき状態、schema:1）を取得する。
+     API (GET /v1/desired?agent=X) を優先し、失敗したらローカル repo の
+     desired JSON へフォールバックする。
+  2. ローカル実状態を計測する（スクリプト / コアファイル / hook スクリプトの
+     sha256 と存在・symlink 状態。hook 登録一覧は取得可能な範囲のみ）。
+  3. hash 照合で乖離（drift）を検知する。本文は一切扱わない。
+  4. status（hash とメタデータのみ）を POST /v1/status へ報告する。
+  5. 安全な自動修復（配布スクリプト配置・symlink 張り直しのみ）。
+     既定は dry-run で、--apply を付けたときだけ実施する。
+
+設定は agent.env 方式（tools/agent.env.example 参照）。実トークンは
+この repo に書かず、環境変数か agent.env（mode 600、repo 外）か
+トークンファイルで渡す。トークン値は出力・ログに一切出さない。
+
+使い方:
+  client.py check    # desired 取得→計測→照合。JSON を表示。乖離ありで exit 2
+  client.py report   # check + POST /v1/status（--dry-run で表示のみ）
+  client.py repair   # 修復計画を表示（--apply で実施）
+共通オプション: --env-file PATH --agent NAME --api-base URL --repo PATH
+                --home PATH --desired-file PATH --timeout SEC
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+CLIENT_VERSION = "0.1.0"
+DESIRED_SCHEMA = 1
+STATUS_SCHEMA = 1
+HEX64 = set("0123456789abcdef")
+
+# status に載せてはいけないキー（本文混入防止）。Workers 側でも同じ検証をする。
+FORBIDDEN_KEYS = {"body", "content", "text", "contents", "file_content", "prompt"}
+
+
+class ClientError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# 設定（agent.env 方式）
+# --------------------------------------------------------------------------
+
+@dataclass
+class Config:
+    agent: str = ""
+    api_base: str = ""           # 例: https://muse-brain-sync.<sub>.workers.dev
+    token: str = ""              # 実値は出力しない
+    repo: Path = field(default_factory=lambda: Path.cwd())
+    home: Path = field(default_factory=Path.home)
+    desired_file: Path | None = None
+    scripts_dir: Path | None = None   # 配布スクリプト配置先（未設定なら repo 内を計測）
+    hooks_dir: Path | None = None     # hook スクリプト配置先
+    hooks_registry: Path | None = None  # hook 登録一覧 JSON（アダプタ層の接点）
+    timeout: float = 10.0
+
+    def public_dict(self) -> dict:
+        """トークンを含まない設定表示用 dict。"""
+        return {
+            "agent": self.agent,
+            "api_base": self.api_base or None,
+            "token_set": bool(self.token),
+            "repo": str(self.repo),
+            "home": str(self.home),
+            "scripts_dir": str(self.scripts_dir) if self.scripts_dir else None,
+            "hooks_dir": str(self.hooks_dir) if self.hooks_dir else None,
+            "hooks_registry": str(self.hooks_registry) if self.hooks_registry else None,
+        }
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    """KEY=VALUE 形式の env ファイルを読む。# コメントと空行、export 接頭辞可。"""
+    out: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        out[key.strip()] = value
+    return out
+
+
+def _expand(value: str) -> Path:
+    return Path(os.path.expandvars(value)).expanduser()
+
+
+def load_config(env_file: Path | None = None,
+                environ: dict[str, str] | None = None) -> Config:
+    """優先順位: 環境変数 > agent.env ファイル > 既定値。
+
+    env ファイルの探索: --env-file / $MUSE_BRAIN_ENV_FILE /
+    ~/.config/muse-brain/agent.env（存在すれば）。
+    """
+    environ = dict(os.environ if environ is None else environ)
+    file_vars: dict[str, str] = {}
+    candidate = env_file
+    if candidate is None and environ.get("MUSE_BRAIN_ENV_FILE"):
+        candidate = _expand(environ["MUSE_BRAIN_ENV_FILE"])
+    if candidate is None:
+        default = Path.home() / ".config" / "muse-brain" / "agent.env"
+        candidate = default if default.is_file() else None
+    if candidate is not None:
+        if not candidate.is_file():
+            raise ClientError(f"env file not found: {candidate}")
+        file_vars = parse_env_file(candidate)
+
+    def get(key: str, default: str = "") -> str:
+        return environ.get(key) or file_vars.get(key) or default
+
+    token = get("MUSE_BRAIN_TOKEN")
+    token_file = get("MUSE_BRAIN_TOKEN_FILE")
+    if not token and token_file:
+        p = _expand(token_file)
+        if p.is_file():
+            token = p.read_text(encoding="utf-8").strip()
+
+    cfg = Config(
+        agent=get("MUSE_BRAIN_AGENT"),
+        api_base=get("MUSE_BRAIN_API_BASE").rstrip("/"),
+        token=token,
+        repo=_expand(get("MUSE_BRAIN_REPO", ".")),
+        home=_expand(get("MUSE_BRAIN_HOME", str(Path.home()))),
+        timeout=float(get("MUSE_BRAIN_TIMEOUT", "10")),
+    )
+    for attr, key in (("desired_file", "MUSE_BRAIN_DESIRED_FILE"),
+                      ("scripts_dir", "MUSE_BRAIN_SCRIPTS_DIR"),
+                      ("hooks_dir", "MUSE_BRAIN_HOOKS_DIR"),
+                      ("hooks_registry", "MUSE_BRAIN_HOOKS_REGISTRY")):
+        value = get(key)
+        if value:
+            setattr(cfg, attr, _expand(value))
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# desired state
+# --------------------------------------------------------------------------
+
+def _is_sha256(value: object) -> bool:
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in HEX64 for c in value))
+
+
+def validate_desired(desired: object) -> dict:
+    """desired JSON（schema:1）の形を検証する。生成側は別担当。"""
+    if not isinstance(desired, dict):
+        raise ClientError("desired is not an object")
+    if desired.get("schema") != DESIRED_SCHEMA:
+        raise ClientError(f"unsupported desired schema: {desired.get('schema')!r}")
+    for key in ("commit", "generated_at", "agent"):
+        if not isinstance(desired.get(key), str) or not desired[key]:
+            raise ClientError(f"desired.{key} missing")
+    for key in ("hooks", "core_files", "scripts"):
+        if not isinstance(desired.get(key), list):
+            raise ClientError(f"desired.{key} must be a list")
+    for hook in desired["hooks"]:
+        if not isinstance(hook.get("id"), str) or not hook["id"]:
+            raise ClientError("desired.hooks[].id missing")
+        if not isinstance(hook.get("poll_sec"), int) or hook["poll_sec"] <= 0:
+            raise ClientError(f"desired.hooks[{hook.get('id')}].poll_sec invalid")
+        if not _is_sha256(hook.get("script_sha256")):
+            raise ClientError(f"desired.hooks[{hook['id']}].script_sha256 invalid")
+    for core in desired["core_files"]:
+        if not isinstance(core.get("key"), str) or not core["key"]:
+            raise ClientError("desired.core_files[].key missing")
+        if not _is_sha256(core.get("sha256")):
+            raise ClientError(f"desired.core_files[{core['key']}].sha256 invalid")
+        if core.get("method") not in ("symlink", "copy", "hot"):
+            raise ClientError(f"desired.core_files[{core['key']}].method invalid")
+    for script in desired["scripts"]:
+        if not isinstance(script.get("path"), str) or not script["path"]:
+            raise ClientError("desired.scripts[].path missing")
+        if not _is_sha256(script.get("sha256")):
+            raise ClientError(f"desired.scripts[{script['path']}].sha256 invalid")
+    return desired
+
+
+def _http_json(method: str, url: str, token: str, timeout: float,
+               payload: dict | None = None) -> dict:
+    data = None
+    headers = {"Accept": "application/json", "User-Agent": f"muse-brain-client/{CLIENT_VERSION}"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = resp.read()
+    parsed = json.loads(body.decode("utf-8")) if body else {}
+    if not isinstance(parsed, dict):
+        raise ClientError(f"{method} {url}: response is not a JSON object")
+    return parsed
+
+
+def local_desired_candidates(cfg: Config) -> list[Path]:
+    if cfg.desired_file is not None:
+        return [cfg.desired_file]
+    return [
+        cfg.repo / "desired" / f"{cfg.agent}.json",
+        cfg.repo / "index" / f"desired-{cfg.agent}.json",
+        cfg.repo / "desired.json",
+    ]
+
+
+def fetch_desired(cfg: Config) -> tuple[dict, str]:
+    """(desired, source) を返す。API 優先、失敗時はローカル repo へフォールバック。"""
+    errors: list[str] = []
+    if cfg.api_base:
+        url = (f"{cfg.api_base}/v1/desired?"
+               + urllib.parse.urlencode({"agent": cfg.agent}))
+        try:
+            desired = _http_json("GET", url, cfg.token, cfg.timeout)
+            # API が {desired: {...}} で包む形にも耐える
+            if "schema" not in desired and isinstance(desired.get("desired"), dict):
+                desired = desired["desired"]
+            return validate_desired(desired), "api"
+        except Exception as exc:  # ネットワーク・HTTP・検証すべてフォールバック対象
+            errors.append(f"api: {type(exc).__name__}: {exc}")
+    for path in local_desired_candidates(cfg):
+        if path.is_file():
+            desired = json.loads(path.read_text(encoding="utf-8"))
+            return validate_desired(desired), f"local:{path}"
+    detail = "; ".join(errors) if errors else "api_base not configured"
+    raise ClientError(f"desired unavailable ({detail}); no local desired JSON found")
+
+
+# --------------------------------------------------------------------------
+# ローカル実状態の計測（hash とメタデータのみ。本文は読んでも保持しない）
+# --------------------------------------------------------------------------
+
+def sha256_file(path: Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def _safe_join(base: Path, rel: str) -> Path | None:
+    """base 配下に収まる相対パスだけ許可する（絶対パス・.. での脱出を拒否）。
+
+    最終要素が symlink（コアファイルの正規の配置形態）でもよいよう、
+    解決するのは親ディレクトリまでで、判定は字面の正規化で行う。
+    """
+    if os.path.isabs(rel):
+        return None
+    normalized = os.path.normpath(rel)
+    if normalized == ".." or normalized.startswith(".." + os.sep):
+        return None
+    return base / normalized
+
+
+def measure_file(path: Path | None) -> dict:
+    if path is None:
+        return {"exists": False, "sha256": None, "is_symlink": False}
+    is_link = path.is_symlink()
+    exists = path.exists()  # 壊れた symlink は False
+    return {
+        "exists": exists,
+        "sha256": sha256_file(path) if exists else None,
+        "is_symlink": is_link,
+    }
+
+
+def load_hook_registry(cfg: Config) -> dict[str, dict] | None:
+    """hook 登録一覧（取得可能な範囲）。
+
+    アダプタ層の接点: 各実行基盤（Muse hooks / cron / systemd 等）が
+    [{id, poll_sec, enabled}] 形式の JSON を書き出し、そのパスを
+    MUSE_BRAIN_HOOKS_REGISTRY で渡す。未設定・読めない場合は None
+    （= 登録状態不明。乖離としては扱わない）。
+    """
+    if cfg.hooks_registry is None or not cfg.hooks_registry.is_file():
+        return None
+    try:
+        raw = json.loads(cfg.hooks_registry.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    entries = raw.get("hooks") if isinstance(raw, dict) else raw
+    if not isinstance(entries, list):
+        return None
+    out: dict[str, dict] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            out[entry["id"]] = {
+                "poll_sec": entry.get("poll_sec"),
+                "enabled": entry.get("enabled", True),
+            }
+    return out
+
+
+def hook_script_path(cfg: Config, hook_id: str) -> Path:
+    """hook スクリプトの実配置。慣習として <id>.sh。
+
+    hooks_dir 設定時はそこが「あるべき配置先」なので、無ければ missing として
+    検知する（repo 内の配布元で代替計測しない）。未設定時のみ repo 内を見る。
+    """
+    if cfg.hooks_dir is not None:
+        return cfg.hooks_dir / f"{hook_id}.sh"
+    for path in (cfg.repo / "tools-dist" / "hooks" / f"{hook_id}.sh",
+                 cfg.repo / "hooks" / f"{hook_id}.sh"):
+        if path.exists() or path.is_symlink():
+            return path
+    return cfg.repo / "tools-dist" / "hooks" / f"{hook_id}.sh"
+
+
+def measure_local(cfg: Config, desired: dict) -> dict:
+    registry = load_hook_registry(cfg)
+
+    scripts = []
+    for script in desired["scripts"]:
+        rel = script["path"]
+        if cfg.scripts_dir is not None:
+            target = _safe_join(cfg.scripts_dir, rel)
+            location = "scripts_dir"
+        else:
+            target = _safe_join(cfg.repo, rel)
+            location = "repo"
+        measured = measure_file(target)
+        scripts.append({"path": rel, "location": location, **measured})
+
+    core_files = []
+    for core in desired["core_files"]:
+        # コアファイルの「あるべき配置先」は home。repo 内の正本で代替計測すると
+        # 未配置・symlink 消失を見逃すため、home のみを計測する。
+        key = core["key"]
+        measured = measure_file(_safe_join(cfg.home, key))
+        core_files.append({"key": key, "method": core["method"],
+                           "location": "home", **measured})
+
+    hooks = []
+    for hook in desired["hooks"]:
+        path = hook_script_path(cfg, hook["id"])
+        measured = measure_file(path)
+        entry = {
+            "id": hook["id"],
+            "script_exists": measured["exists"],
+            "script_sha256": measured["sha256"],
+            "registered": None,       # None = 取得不能（不明）
+            "poll_sec": None,
+            "enabled": None,
+        }
+        if registry is not None:
+            reg = registry.get(hook["id"])
+            entry["registered"] = reg is not None
+            if reg is not None:
+                entry["poll_sec"] = reg.get("poll_sec")
+                entry["enabled"] = reg.get("enabled")
+        hooks.append(entry)
+
+    return {"scripts": scripts, "core_files": core_files, "hooks": hooks}
+
+
+# --------------------------------------------------------------------------
+# 乖離検知（hash 照合）
+# --------------------------------------------------------------------------
+
+def detect_drift(desired: dict, measured: dict) -> list[dict]:
+    drifts: list[dict] = []
+
+    def add(kind: str, target: str, reason: str,
+            expected: str | None = None, actual: str | None = None) -> None:
+        drifts.append({"kind": kind, "target": target, "reason": reason,
+                       "expected_sha256": expected, "actual_sha256": actual})
+
+    measured_scripts = {s["path"]: s for s in measured["scripts"]}
+    for script in desired["scripts"]:
+        m = measured_scripts.get(script["path"], {})
+        if not m.get("exists"):
+            add("script", script["path"], "missing", script["sha256"], None)
+        elif m.get("sha256") != script["sha256"]:
+            add("script", script["path"], "hash_mismatch",
+                script["sha256"], m.get("sha256"))
+
+    measured_core = {c["key"]: c for c in measured["core_files"]}
+    for core in desired["core_files"]:
+        m = measured_core.get(core["key"], {})
+        if not m.get("exists"):
+            add("core_file", core["key"], "missing", core["sha256"], None)
+            continue
+        if core["method"] == "symlink" and m.get("location") == "home" \
+                and not m.get("is_symlink"):
+            add("core_file", core["key"], "not_symlink",
+                core["sha256"], m.get("sha256"))
+        elif m.get("sha256") != core["sha256"]:
+            add("core_file", core["key"], "hash_mismatch",
+                core["sha256"], m.get("sha256"))
+
+    measured_hooks = {h["id"]: h for h in measured["hooks"]}
+    for hook in desired["hooks"]:
+        m = measured_hooks.get(hook["id"], {})
+        if not m.get("script_exists"):
+            add("hook", hook["id"], "script_missing", hook["script_sha256"], None)
+        elif m.get("script_sha256") != hook["script_sha256"]:
+            add("hook", hook["id"], "script_hash_mismatch",
+                hook["script_sha256"], m.get("script_sha256"))
+        # 登録状態が取得できた場合のみ照合する（不明は乖離にしない）
+        if m.get("registered") is False:
+            add("hook", hook["id"], "not_registered")
+        elif m.get("registered") is True:
+            if m.get("enabled") is False:
+                add("hook", hook["id"], "disabled")
+            if isinstance(m.get("poll_sec"), int) and m["poll_sec"] != hook["poll_sec"]:
+                add("hook", hook["id"], "poll_mismatch")
+    return drifts
+
+
+def build_status(cfg: Config, desired: dict, desired_source: str,
+                 measured: dict, drifts: list[dict]) -> dict:
+    status = {
+        "schema": STATUS_SCHEMA,
+        "agent": cfg.agent,
+        "reported_at": datetime.now(timezone.utc).isoformat(),
+        "desired_commit": desired["commit"],
+        "desired_source": desired_source.split(":", 1)[0],  # api / local のみ
+        "conformance": "ok" if not drifts else "drift",
+        "drifts": drifts,
+        "measured": measured,
+        "client": {"version": CLIENT_VERSION, "platform": platform.system()},
+    }
+    assert_no_body(status)
+    return status
+
+
+def assert_no_body(obj: object, path: str = "$") -> None:
+    """status に本文系キーが混ざっていないことを保証する。"""
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key.lower() in FORBIDDEN_KEYS:
+                raise ClientError(f"forbidden key in status payload: {path}.{key}")
+            assert_no_body(value, f"{path}.{key}")
+    elif isinstance(obj, list):
+        for i, value in enumerate(obj):
+            assert_no_body(value, f"{path}[{i}]")
+
+
+def report_status(cfg: Config, status: dict, dry_run: bool) -> dict:
+    if dry_run:
+        return {"dry_run": True, "would_post_to": f"{cfg.api_base}/v1/status",
+                "status": status}
+    if not cfg.api_base:
+        raise ClientError("MUSE_BRAIN_API_BASE not configured; cannot report")
+    if not cfg.token:
+        raise ClientError("token not configured; cannot report")
+    return _http_json("POST", f"{cfg.api_base}/v1/status",
+                      cfg.token, cfg.timeout, payload=status)
+
+
+# --------------------------------------------------------------------------
+# 安全な自動修復（dry-run 既定。--apply で初めて実施）
+# 対象は配布スクリプト配置と symlink 張り直しのみ:
+#   - 通常ファイルの上書き・削除はしない
+#   - 配置元（repo）の hash が desired と一致する場合だけ配置する
+#   - 配置は一時ファイル経由の原子的な置換
+# --------------------------------------------------------------------------
+
+@dataclass
+class RepairAction:
+    kind: str          # install_script / install_hook_script / relink_core_file
+    target: str        # desired 上の path / id / key
+    source: str        # 配置元パス
+    destination: str   # 配置先パス
+    applicable: bool
+    note: str = ""
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "target": self.target, "source": self.source,
+                "destination": self.destination, "applicable": self.applicable,
+                "note": self.note}
+
+
+def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairAction]:
+    actions: list[RepairAction] = []
+    drift_keys = {(d["kind"], d["target"]) for d in drifts}
+
+    for script in desired["scripts"]:
+        if ("script", script["path"]) not in drift_keys:
+            continue
+        source = _safe_join(cfg.repo, script["path"])
+        if cfg.scripts_dir is None:
+            actions.append(RepairAction(
+                "install_script", script["path"], str(source), str(source), False,
+                "scripts_dir 未設定: repo 内ファイルの乖離は git 更新側の担当"))
+            continue
+        destination = _safe_join(cfg.scripts_dir, script["path"])
+        if source is None or destination is None:
+            actions.append(RepairAction("install_script", script["path"],
+                                        str(source), str(destination), False,
+                                        "unsafe path"))
+        elif sha256_file(source) != script["sha256"]:
+            actions.append(RepairAction("install_script", script["path"],
+                                        str(source), str(destination), False,
+                                        "配置元 hash が desired と不一致（repo 未更新）"))
+        else:
+            actions.append(RepairAction("install_script", script["path"],
+                                        str(source), str(destination), True))
+
+    for hook in desired["hooks"]:
+        if ("hook", hook["id"]) not in drift_keys:
+            continue
+        source = cfg.repo / "tools-dist" / "hooks" / f"{hook['id']}.sh"
+        if cfg.hooks_dir is None:
+            continue  # 配置先不明。登録系の乖離はアダプタ層の担当
+        destination = cfg.hooks_dir / f"{hook['id']}.sh"
+        if destination.resolve() == source.resolve():
+            continue
+        if sha256_file(source) != hook["script_sha256"]:
+            actions.append(RepairAction("install_hook_script", hook["id"],
+                                        str(source), str(destination), False,
+                                        "配置元 hash が desired と不一致（repo 未更新）"))
+        else:
+            actions.append(RepairAction("install_hook_script", hook["id"],
+                                        str(source), str(destination), True))
+
+    for core in desired["core_files"]:
+        if ("core_file", core["key"]) not in drift_keys:
+            continue
+        if core["method"] != "symlink":
+            continue  # copy/hot の上書きは安全修復の対象外
+        source = _safe_join(cfg.repo, core["key"])
+        destination = _safe_join(cfg.home, core["key"])
+        if source is None or destination is None or not source.exists():
+            actions.append(RepairAction("relink_core_file", core["key"],
+                                        str(source), str(destination), False,
+                                        "配置元が存在しない"))
+        elif destination.exists() and not destination.is_symlink():
+            actions.append(RepairAction("relink_core_file", core["key"],
+                                        str(source), str(destination), False,
+                                        "通常ファイルが存在する（上書きしない）"))
+        elif sha256_file(source) != core["sha256"]:
+            actions.append(RepairAction("relink_core_file", core["key"],
+                                        str(source), str(destination), False,
+                                        "配置元 hash が desired と不一致（repo 未更新）"))
+        else:
+            actions.append(RepairAction("relink_core_file", core["key"],
+                                        str(source), str(destination), True))
+    return actions
+
+
+def _install_file(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(destination.parent),
+                                    prefix=".client-install-")
+    os.close(fd)
+    try:
+        shutil.copyfile(source, tmp_name)
+        shutil.copymode(source, tmp_name)
+        os.replace(tmp_name, destination)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def apply_repairs(actions: list[RepairAction]) -> list[dict]:
+    results = []
+    for action in actions:
+        if not action.applicable:
+            results.append({**action.to_dict(), "applied": False})
+            continue
+        source, destination = Path(action.source), Path(action.destination)
+        if action.kind == "relink_core_file":
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.is_symlink():
+                destination.unlink()
+            destination.symlink_to(source)
+        else:
+            _install_file(source, destination)
+        results.append({**action.to_dict(), "applied": True})
+    return results
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+def run_check(cfg: Config) -> tuple[dict, dict, list[dict]]:
+    if not cfg.agent:
+        raise ClientError("agent not configured (MUSE_BRAIN_AGENT)")
+    desired, source = fetch_desired(cfg)
+    if desired["agent"] != cfg.agent:
+        raise ClientError(
+            f"desired agent mismatch: desired={desired['agent']} config={cfg.agent}")
+    measured = measure_local(cfg, desired)
+    drifts = detect_drift(desired, measured)
+    status = build_status(cfg, desired, source, measured, drifts)
+    return desired, status, drifts
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="muse-brain thin client")
+    parser.add_argument("command", choices=["check", "report", "repair"])
+    parser.add_argument("--env-file", type=Path, default=None)
+    parser.add_argument("--agent", default=None)
+    parser.add_argument("--api-base", default=None)
+    parser.add_argument("--repo", type=Path, default=None)
+    parser.add_argument("--home", type=Path, default=None)
+    parser.add_argument("--desired-file", type=Path, default=None)
+    parser.add_argument("--dry-run", action="store_true",
+                        help="report: 送信せず表示のみ / repair: 既定動作")
+    parser.add_argument("--apply", action="store_true",
+                        help="repair: 実際に修復を実施する（既定は dry-run）")
+    args = parser.parse_args(argv)
+
+    try:
+        cfg = load_config(env_file=args.env_file)
+        if args.agent:
+            cfg.agent = args.agent
+        if args.api_base:
+            cfg.api_base = args.api_base.rstrip("/")
+        if args.repo:
+            cfg.repo = args.repo
+        if args.home:
+            cfg.home = args.home
+        if args.desired_file:
+            cfg.desired_file = args.desired_file
+
+        desired, status, drifts = run_check(cfg)
+
+        if args.command == "check":
+            print(json.dumps(status, ensure_ascii=False, indent=2))
+            return 0 if not drifts else 2
+        if args.command == "report":
+            result = report_status(cfg, status, dry_run=args.dry_run)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if not drifts else 2
+        # repair
+        actions = plan_repairs(cfg, desired, drifts)
+        if args.apply and not args.dry_run:
+            results = apply_repairs(actions)
+            # 修復後に再計測して結果を報告する
+            _, status_after, drifts_after = run_check(cfg)
+            print(json.dumps({"dry_run": False, "actions": results,
+                              "conformance_after": status_after["conformance"],
+                              "drifts_after": drifts_after},
+                             ensure_ascii=False, indent=2))
+            return 0 if not drifts_after else 2
+        print(json.dumps({"dry_run": True,
+                          "actions": [a.to_dict() for a in actions]},
+                         ensure_ascii=False, indent=2))
+        return 0 if not drifts else 2
+    except ClientError as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

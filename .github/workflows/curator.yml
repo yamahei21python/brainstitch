@@ -1,0 +1,96 @@
+name: curator
+# 中央実行（#48 フェーズ0 curator中央化）。
+# 旧 curator-fallback（VM長期停止時のみ手動有効化する dry-run skeleton）は
+# 本番化により役目終了。この workflow が正の curator 実行経路であり、
+# fallback として残さない（名前・schedule とも本番仕様）。
+# 各 agent のローカル curator hook（muse-brain-curator）の実停止は
+# 各自の導入時であり、この workflow の有効化だけでは止まらない。
+# 二重実行を避けるため、中央化を取り込んだ agent はローカル hook を止めること
+# （config/hooks.yaml の execution: central / docs/operations.md 参照）。
+on:
+  schedule:
+    # 6時間毎。毎時0分の混雑を避けて17分にずらす（UTC）。
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+# 最小権限: curator 生成物の commit/push のみ。
+# issues 権限は付けない（tentative/decisions 週次 Issue 起票は
+# curate.py --publish 経路の仕事で、中央実行では行わない。下記参照）。
+permissions:
+  contents: write
+concurrency:
+  group: curator
+  cancel-in-progress: false
+jobs:
+  curator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Action は commit SHA pin（DESIGN §5.9）。更新時は SHA を確認すること。
+      # push には checkout が保持する GITHUB_TOKEN 認証情報を使う
+      # （persist-credentials は既定 true のままにする）。
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: install deps
+        # curate.py の外部依存は pyyaml のみ（cryptography は App 鍵経路でのみ
+        # 遅延 import され、中央実行では使わない）。
+        run: python3 -m pip install --quiet "pyyaml==6.0.1"
+      - name: curate (central, real write)
+        # --dry-run は付けない: inbox 処理・index 再生成を実書き込みする。
+        # --publish も付けない: あれは daemon 経路（sync_daemon が writer 別に
+        # commit し、GitHub App 経由で一時ブランチへ push して PR 化する）。
+        # GHA には App 鍵が無く publish は dry-run 計画に落ちる一方、
+        # sync_daemon のローカル commit だけが残って二重 commit の温床になる。
+        # 中央実行では commit/push をこの workflow が GITHUB_TOKEN で行い、
+        # curate.py には生成と内部 validate（失敗時 exit 1）までを担わせる。
+        # --agent central: 特定 agent の名義にしない（ownership の {agent}
+        # 展開先が実在しないだけで、curator writer の allow には影響しない）。
+        run: python3 tools/curate.py --repo . --agent central
+      - name: validate (repo-only, gate before commit)
+        # validate 失敗時はこの step で job が落ち、commit/push step に
+        # 到達しない。生成物は runner 上に捨てられ repo は汚れない。
+        run: python3 tools/validate.py --repo-only --repo . --agent central
+      - name: commit and push (only if changed)
+        run: |
+          set -euo pipefail
+          # curator writer の allow（ownership.yaml）配下だけを stage する。
+          # それ以外の変更が残っていたら想定外として commit せず落とす。
+          git add -A -- index memory agents
+          leftover=$(git status --porcelain | awk 'substr($0,2,1) != " " {print}')
+          if [ -n "$leftover" ]; then
+            echo "unexpected changes outside curator paths:"
+            echo "$leftover"
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "curator: no changes, skip commit/push"
+            exit 0
+          fi
+          # stage 済みパスが curator allow 配下だけか最終確認する。
+          bad=$(git diff --cached --name-only | grep -Ev \
+            '^(index/|memory/facts/|memory/entities/(people|groups)/|memory/entities/PEOPLE_INDEX\.md$|memory/topics/projects/|agents/[^/]+/inbox/)' \
+            || true)
+          if [ -n "$bad" ]; then
+            echo "staged paths outside curator allowlist:"
+            echo "$bad"
+            exit 1
+          fi
+          count=$(git diff --cached --name-only | wc -l | tr -d ' ')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "curator: update ${count} file(s)" \
+            -m "Writer: curator
+          Agent: central
+          Source: github-actions (curator workflow)"
+          # main が進んでいたら rebase して1回だけ再試行する。
+          # conflict したら abort して落とす（次回 run が最新 main から
+          # 再生成する。inbox は未 push なので失われない）。
+          if ! git push origin HEAD:main; then
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git rebase --abort
+              echo "curator: rebase conflict, will retry on next run"
+              exit 1
+            fi
+            git push origin HEAD:main
+          fi

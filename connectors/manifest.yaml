@@ -1,0 +1,377 @@
+# 生成物。手編集しない。再生成: python tools/connectors_manifest.py --repo .
+version: 1
+generated_by: tools/connectors_manifest.py
+doc_root: connectors
+helper_root: tools-dist/connectors
+summary:
+  total: 34
+  both: 31
+  doc_only:
+  - custom.estama-r2
+  - custom.github_connection
+  - custom.google-gemini
+  helper_only: []
+  empty: []
+  helper_files: 41
+connectors:
+- name: custom.alchemy
+  status: both
+  doc:
+    path: connectors/custom.alchemy/CONNECTOR.md
+    sha256: b8ed41f9ae619e3855904d54d24fafcebcc0d27da22cb902853c4ee232b70f8e
+    bytes: 3923
+  helpers:
+  - path: tools-dist/connectors/custom.alchemy/bin/alchemy_rpc.py
+    sha256: 67b073f90decf450b9e8dce0571f795c73fb98a13a92fe5981fe3ec10200389a
+    bytes: 3451
+- name: custom.apify
+  status: both
+  doc:
+    path: connectors/custom.apify/CONNECTOR.md
+    sha256: 384a9fa7c19d65b586c84697707880a4c328c4a6829417b7330061d638a5d62c
+    bytes: 3891
+  helpers:
+  - path: tools-dist/connectors/custom.apify/bin/apify_api.py
+    sha256: 2b6955cd3ee05170f43f682ebf42fb1b48ad0bf73bf5b616c813c79a62cf939b
+    bytes: 3243
+- name: custom.blockscout
+  status: both
+  doc:
+    path: connectors/custom.blockscout/CONNECTOR.md
+    sha256: 94276765d75f5200e888f2bf19e8c4545170a7363404dd718cc9a0e46f3bbfd8
+    bytes: 3970
+  helpers:
+  - path: tools-dist/connectors/custom.blockscout/bin/blockscout_api.py
+    sha256: d6c68716b641eaf66594319fa7f7aa24945cc03faf512b0008f51e3e06a66c8f
+    bytes: 2766
+- name: custom.chainbase
+  status: both
+  doc:
+    path: connectors/custom.chainbase/CONNECTOR.md
+    sha256: f8ba29079a8c57f48489063262d2efc0f83c4c7f9647698348746f1dcdf4b240
+    bytes: 4040
+  helpers:
+  - path: tools-dist/connectors/custom.chainbase/bin/chainbase_api.py
+    sha256: ba37ffe34aa5a4cc24c19f72f86a63d4ab3a116b144168ca373705fc7fcc3c8b
+    bytes: 2473
+- name: custom.chainstack
+  status: both
+  doc:
+    path: connectors/custom.chainstack/CONNECTOR.md
+    sha256: eb682dc0cc528b87269cfa82d7d46d826373a332cd7a0a125af3279967139703
+    bytes: 2055
+  helpers:
+  - path: tools-dist/connectors/custom.chainstack/bin/chainstack_rpc.py
+    sha256: 6377004d7a8010e2f609f3c04fa067f41152102b6a391bfae2e67f68b69c093b
+    bytes: 1994
+- name: custom.cloudflare
+  status: both
+  doc:
+    path: connectors/custom.cloudflare/CONNECTOR.md
+    sha256: a6f4d69e227f1c51776969a73bb3e263280fc7325a94b1afa367d37a63245b2d
+    bytes: 4267
+  helpers:
+  - path: tools-dist/connectors/custom.cloudflare/bin/cloudflare_api.py
+    sha256: 1cd0028ed282d96cc1d089c70a086457ad4485734035087f69a63508d563a66d
+    bytes: 2294
+- name: custom.coingecko
+  status: both
+  doc:
+    path: connectors/custom.coingecko/CONNECTOR.md
+    sha256: 7645e2d1d576e87f2d25d4a05c6f9b3eddc3585f6cc28e36a30b484317544cb3
+    bytes: 1492
+  helpers:
+  - path: tools-dist/connectors/custom.coingecko/bin/coingecko_api.py
+    sha256: 552c789b82522af5b2fb97f3a4238b64bf6781a5adf47d93e954c991ab68591b
+    bytes: 1993
+- name: custom.drpc
+  status: both
+  doc:
+    path: connectors/custom.drpc/CONNECTOR.md
+    sha256: f5d59e12d0592fdbccbcd7c208589cd1d2ce6dc6cb614b77849d0b30a98e496e
+    bytes: 3885
+  helpers:
+  - path: tools-dist/connectors/custom.drpc/bin/drpc_rpc.py
+    sha256: 1dbe9b2552e2dd916d9369c20b164bb3defd205d24a91a22018e8938b78cf494
+    bytes: 2201
+- name: custom.envio
+  status: both
+  doc:
+    path: connectors/custom.envio/CONNECTOR.md
+    sha256: f29306ddee9f95bf0a3c7b88d225b6927e949736fd50f8eadadd3154ed0368a7
+    bytes: 912
+  helpers:
+  - path: tools-dist/connectors/custom.envio/bin/envio_hypersync.py
+    sha256: 19fa7170fc0e5860f47064896b76f493bf7281065922b203194c254940e52ac9
+    bytes: 2383
+- name: custom.estama-r2
+  status: doc-only
+  doc:
+    path: connectors/custom.estama-r2/CONNECTOR.md
+    sha256: bea2734f80ea90f8d281d93a38fdf338e4403a2f42ca79478a2954e067f96919
+    bytes: 3648
+  helpers: []
+- name: custom.estat
+  status: both
+  doc:
+    path: connectors/custom.estat/CONNECTOR.md
+    sha256: 09e003973f35213021db9782606348fcefaf0615b7b18603a9b58bc13e9d5652
+    bytes: 5774
+  helpers:
+  - path: tools-dist/connectors/custom.estat/bin/estat_api.py
+    sha256: d4046f3ed47c6f4b6f0b34888eb7e32c47432ba7f7da6a0593cc885994e4732d
+    bytes: 1891
+- name: custom.exa
+  status: both
+  doc:
+    path: connectors/custom.exa/CONNECTOR.md
+    sha256: 4e6dc9cebf19211704193f6d87b84aa7dafd2bc2698d4b60405866d5fd4c1c29
+    bytes: 5445
+  helpers:
+  - path: tools-dist/connectors/custom.exa/bin/client.py
+    sha256: 2c5b254dfd4aae7979ebdbdfea1dbe44a4fdd11671caf6d4f398d5bfaca52b22
+    bytes: 7071
+  - path: tools-dist/connectors/custom.exa/bin/exa_api.py
+    sha256: 2c0138713b319f56adb8e27f438ffdfa68a431236fc3df9f35afaebafe21846c
+    bytes: 1826
+- name: custom.firecrawl
+  status: both
+  doc:
+    path: connectors/custom.firecrawl/CONNECTOR.md
+    sha256: d035a646960fbec13907422d9558773a5ec78b27d4bde393e15ba63ec27b9e15
+    bytes: 5134
+  helpers:
+  - path: tools-dist/connectors/custom.firecrawl/bin/client.py
+    sha256: f2ca20d5236c4b42b1023122297b2a0998b2d7e0df5e7ce5b3781984d51c1bcc
+    bytes: 7087
+  - path: tools-dist/connectors/custom.firecrawl/bin/firecrawl_api.py
+    sha256: de74204aa7b475c609d4ffa1c3b3cb7f20462c0e3e67a136cd780cd4e7b2eb73
+    bytes: 1785
+- name: custom.gemini
+  status: both
+  doc:
+    path: connectors/custom.gemini/CONNECTOR.md
+    sha256: 66edb9d166791dbf43addc0c4d9900be6f38261a3fbd33fbc8b848fdfec42a45
+    bytes: 6943
+  helpers:
+  - path: tools-dist/connectors/custom.gemini/bin/antigravity.py
+    sha256: 28f335621deb46bf098eb6fcec5a7dd14c2fabfc754df37fd938e03c55a50d57
+    bytes: 31575
+  - path: tools-dist/connectors/custom.gemini/bin/gemini_api.py
+    sha256: fa80b78acc52415556b37a7724e74f7676c145537b713b25b346682b4c211ee6
+    bytes: 3807
+  - path: tools-dist/connectors/custom.gemini/bin/gemini_cli.py
+    sha256: 2b7e74d7ef5925c4afff607b1d5c315de607dbd3d79d0900ef919fa5079f9ec5
+    bytes: 1105
+  - path: tools-dist/connectors/custom.gemini/bin/opencode_gemini.py
+    sha256: 195ba3e775dbd55cf2851e4e6f6f5b4dc15fb63af02043b6292b63723072779e
+    bytes: 8142
+- name: custom.github-agy
+  status: both
+  doc:
+    path: connectors/custom.github-agy/CONNECTOR.md
+    sha256: ae886314e5b6fb689e4dcc572bcd77608e82d116e01a4e82635d1f34a7899a48
+    bytes: 4327
+  helpers:
+  - path: tools-dist/connectors/custom.github-agy/bin/github_agy.py
+    sha256: 258aaf74ec0bb21cde02a250ec7c983e1c4445ecfc0924f45017103bef937c5c
+    bytes: 5425
+- name: custom.github-cli
+  status: both
+  doc:
+    path: connectors/custom.github-cli/CONNECTOR.md
+    sha256: 343d04ef7b1faaf0d9ff6afccd1f027b0e1772302945451a1d0ae0308b5981c4
+    bytes: 5731
+  helpers:
+  - path: tools-dist/connectors/custom.github-cli/bin/github_api.py
+    sha256: 344e06948acd3d5194aa1adabe38ef0978a5cb43a48fe797b30e2502dcc7ea2a
+    bytes: 8108
+- name: custom.github_connection
+  status: doc-only
+  doc:
+    path: connectors/custom.github_connection/CONNECTOR.md
+    sha256: c45955eda2d637136bbbbe02fdf995b8faf289b51cdc548953acc5b47d12585f
+    bytes: 2241
+  helpers: []
+- name: custom.google-gemini
+  status: doc-only
+  doc:
+    path: connectors/custom.google-gemini/CONNECTOR.md
+    sha256: 00b24d7508a56a4d73e21bc51f9279f26962b5624336f83a48c0718ad5b36ed3
+    bytes: 5464
+  helpers: []
+- name: custom.healthchecks
+  status: both
+  doc:
+    path: connectors/custom.healthchecks/CONNECTOR.md
+    sha256: 645d501c769a46ab5d81f58b0f38ec7b7126c072132212ec7dbe5abd479821bc
+    bytes: 4002
+  helpers:
+  - path: tools-dist/connectors/custom.healthchecks/bin/healthchecks_api.py
+    sha256: f7f9194e53992139bc9c2c4fdb402cd17535f8a5fd6f400c5a3aeec5de84faeb
+    bytes: 2058
+- name: custom.huggingface
+  status: both
+  doc:
+    path: connectors/custom.huggingface/CONNECTOR.md
+    sha256: f8edf0623f49153ce0416478c799d98dfadd769d04a1fc022838b8848040065a
+    bytes: 5240
+  helpers:
+  - path: tools-dist/connectors/custom.huggingface/bin/hf_api.py
+    sha256: 8927fa4eaf8722562cd9649bd7183b3463569bdbe350bbd3f9ab017c063f0d34
+    bytes: 2629
+  - path: tools-dist/connectors/custom.huggingface/bin/hf_cli.py
+    sha256: b5e09ddaa5d16e006b531ce0ff594de8103ccc3553013de2d54c4576ff62cef9
+    bytes: 1195
+- name: custom.infura
+  status: both
+  doc:
+    path: connectors/custom.infura/CONNECTOR.md
+    sha256: 077dd31dc5ec4bf9c025fb0ca88ab14d7957203216bf52a9e032b5acf56b617a
+    bytes: 1966
+  helpers:
+  - path: tools-dist/connectors/custom.infura/bin/infura_rpc.py
+    sha256: 0e405d105329da312077664fd3b8792c29a062accf1150e2adf15b614e73342a
+    bytes: 3678
+- name: custom.kaggle-mcp
+  status: both
+  doc:
+    path: connectors/custom.kaggle-mcp/CONNECTOR.md
+    sha256: 55a22875994ad1d8103bd7ee136309e6a5ae156ace9844f558c043372f4ea727
+    bytes: 6917
+  helpers:
+  - path: tools-dist/connectors/custom.kaggle-mcp/bin/client.py
+    sha256: 4c1c35dd3e9f7de0d0f731e4674154c967872a445b2a8762a43e299c11e185df
+    bytes: 7243
+- name: custom.local-search
+  status: both
+  doc:
+    path: connectors/custom.local-search/CONNECTOR.md
+    sha256: db7463f0a602710aa5a958eb5bb661702e2430c50d19e5f0586c87ab3f166870
+    bytes: 5508
+  helpers:
+  - path: tools-dist/connectors/custom.local-search/bin/local_search.py
+    sha256: 4fcdf7b862186baf684e6ad9e78790b6bb438cca148ba15d5088f3cd10dfc0e3
+    bytes: 1714
+- name: custom.musebbs
+  status: both
+  doc:
+    path: connectors/custom.musebbs/CONNECTOR.md
+    sha256: c4ef5e040701aee9ba8b202773f3fdebc104c05baa777f190cd8475132fbd3d1
+    bytes: 5230
+  helpers:
+  - path: tools-dist/connectors/custom.musebbs/bin/musebbs_api.py
+    sha256: b82d97289f2700e1fcebbde9b038927dd597f523db035fd3632897aee19433d5
+    bytes: 4137
+- name: custom.ngrok
+  status: both
+  doc:
+    path: connectors/custom.ngrok/CONNECTOR.md
+    sha256: 548347a406da21954ab7879693a7deedd6cd99069fa231031b18e9066741e447
+    bytes: 3756
+  helpers:
+  - path: tools-dist/connectors/custom.ngrok/bin/ngrok_tunnel_test.py
+    sha256: ed664a2307ecc08b876f602d0604e8ed2a4abd1154840d5387b4a059f70e8581
+    bytes: 3302
+- name: custom.opencode
+  status: both
+  doc:
+    path: connectors/custom.opencode/CONNECTOR.md
+    sha256: cdec2c37f3a8f04a0e3aaeeb9c54e484f1e138942e2536fa44e7aa8eae6464ea
+    bytes: 8022
+  helpers:
+  - path: tools-dist/connectors/custom.opencode/README.md
+    sha256: 5250547ad7b63f6e9adc839368543db6525a0cd0aa68f5df150b79122f0890e0
+    bytes: 7595
+  - path: tools-dist/connectors/custom.opencode/bin/opencode_api.py
+    sha256: c99daaac0b65b4cb2f9b89950074a98a61e865ea1561fba44c87eeb0f80b8417
+    bytes: 5970
+- name: custom.plamo
+  status: both
+  doc:
+    path: connectors/custom.plamo/CONNECTOR.md
+    sha256: dab3abd45092a25d5cbedefccbbfbd3ccdd4124a0254e63159880cf9c7d2c887
+    bytes: 4023
+  helpers:
+  - path: tools-dist/connectors/custom.plamo/bin/opencode_plamo.py
+    sha256: 834f604f0844bd114cff75f7247d276a3385a1a25e0e57cfca1df424f93ecbc9
+    bytes: 8640
+  - path: tools-dist/connectors/custom.plamo/bin/plamo_api.py
+    sha256: 238603a8e81a75b25d4546bd3685621f4ab71bd77b84867e77d94cf9311c24da
+    bytes: 4881
+- name: custom.sentry
+  status: both
+  doc:
+    path: connectors/custom.sentry/CONNECTOR.md
+    sha256: a105c9ef340542874858302bdfb5835e2bf6251eab79174aa7e932c6573fcc13
+    bytes: 3577
+  helpers:
+  - path: tools-dist/connectors/custom.sentry/bin/sentry_api.py
+    sha256: a77e23316ecd455e810d4e6d83833c08aad79ed6f8effdcf36d2383ac1a2862d
+    bytes: 2198
+- name: custom.simular-box-key
+  status: both
+  doc:
+    path: connectors/custom.simular-box-key/CONNECTOR.md
+    sha256: dcc8d3b9304abd08acd3bdd63ee592103347b930438e658dbece90e2ed7e8d53
+    bytes: 6619
+  helpers:
+  - path: tools-dist/connectors/custom.simular-box-key/bin/client.py
+    sha256: 4b09932baef70e8752fef9cc2e0f249907c011b66a3f282815dc24b6f5f59170
+    bytes: 7472
+- name: custom.tailscale-admin
+  status: both
+  doc:
+    path: connectors/custom.tailscale-admin/CONNECTOR.md
+    sha256: 27acb311f24af0f147578332fbaf6d788b56ff6c31c41d1a7ed7019ebcc0e0c0
+    bytes: 3831
+  helpers:
+  - path: tools-dist/connectors/custom.tailscale-admin/bin/tailscale_api.py
+    sha256: b951be686c1f6e9ebfbde9eb9b8b6b1192b87fb3b1035274252a84dee6330b28
+    bytes: 1294
+- name: custom.tavily
+  status: both
+  doc:
+    path: connectors/custom.tavily/CONNECTOR.md
+    sha256: 73d35ae459f10d6fd446ce13b15dc9438d20d213fca74f498e5913de57fe6c71
+    bytes: 5368
+  helpers:
+  - path: tools-dist/connectors/custom.tavily/bin/client.py
+    sha256: 10fd4877247f28f623f359dbaae51809c22892e147897d29f8fc3c3425cbb491
+    bytes: 7079
+  - path: tools-dist/connectors/custom.tavily/bin/tavily_api.py
+    sha256: b1b454cc1b56282d04d5a54b0477ec5e7920c733f1bb1eaf08392bdc2cc211d3
+    bytes: 2132
+- name: custom.ticktick
+  status: both
+  doc:
+    path: connectors/custom.ticktick/CONNECTOR.md
+    sha256: 27ee273f378449759c947644259833a7c6f3bb8a95b30782f705f2c3328028fb
+    bytes: 3865
+  helpers:
+  - path: tools-dist/connectors/custom.ticktick/bin/client.py
+    sha256: 2659fbaac455ec2c4ce53e83f44f79b429638f74791d05683fb5f09de57d540f
+    bytes: 7354
+- name: custom.zai
+  status: both
+  doc:
+    path: connectors/custom.zai/CONNECTOR.md
+    sha256: dd7f3c75a5bec127d2a3deb358b5eb3535ed67a0e886c2b3fddc6252f3403297
+    bytes: 3982
+  helpers:
+  - path: tools-dist/connectors/custom.zai/bin/zai_api.py
+    sha256: 74cb64f8c69c5de33489e2fb81e0603fbe0989cfa41f32f02dafdb31bedee77d
+    bytes: 3858
+- name: custom.zro
+  status: both
+  doc:
+    path: connectors/custom.zro/CONNECTOR.md
+    sha256: 8b13d36178b239e232967ae5b6bd2d4ebe0c412b075e97f6dcd5443148f10e41
+    bytes: 6855
+  helpers:
+  - path: tools-dist/connectors/custom.zro/bin/opencode_zro.py
+    sha256: 62a0bf24d07d82b4675da6344d2e74475d701a255b1d0afdef8c3befa70de570
+    bytes: 8548
+  - path: tools-dist/connectors/custom.zro/bin/zro_api.py
+    sha256: 12d45668121e1953493ccc4608fa4e9e215f62f024b32a6c13e415f50acbf937
+    bytes: 4081

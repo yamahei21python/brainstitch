@@ -1,0 +1,25 @@
+name: delegated_acceptance_verification
+title: Delegated Acceptance Verification
+description: Verify delegated work before accepting it by reproducing its numbers and any reported defect under identical conditions.
+category: Work and knowledge
+include_in_prompt: false
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:1f7ef5c0-7334-4791-ad7d-1cb3cf70e37b
+  - message:assistant-msg-d4ef32d5-1520-4ff5-a6be-d0c0420a9950
+  - message:assistant-msg-e14545a3-8e7f-421f-97a4-3e905b6d2cce
+  - message:assistant-msg-8e6e29fe-de4e-4a84-a1a5-1f2d61e12a8f
+  - message:assistant-msg-0d09bf82-52f5-4543-ada9-f07644dd2960
+  - message:assistant-msg-11ffdadc-084e-42d3-952c-f4e2828d4cbc
+  - message:assistant-msg-5fff470c-3890-40d9-b547-678ce5c8d47d
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one delegated acceptance appears in evidence and it reproduces numbers and defects under identical conditions with no unverified number entering a spec and no defect returned on a mismatched seed. A window with no delegated acceptance is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'Three independent acceptance failures in the 2026-11-06 to 2026-11-07 window share one mechanism: accepting delegate output without reproducing it. Tolerance statistics entered spec v2.4 with reversed attribution and an unreproducible median and had to be deleted in a fix round. Weaver effort totals and Apple Silicon baselines were wrong until external review re-added them. A decoder defect was returned and then withdrawn when a controlled rerun showed the acceptance seed was at fault. A terminal-first correction was first judged incomplete and only a real-pipeline reproduction showed the inheritance mechanism. The commission-brief skill covers pre-send brief writing and opencode_delegation only says to verify independently, so neither gives a post-return acceptance method for numbers and defects. The 120 terminal tool failures in chunk 4 carry call ids only with no error text, and the deterministic suppression and recurring-failure counts have no raw detail in the packet, so no proposal is made on those counts alone. The single managed learned skill resumable_save_design is inside its measurement window to 2026-12-04 and is not re-proposed.'
+  needs_review: false
+  review_after: 2026-12-07T00:56:09.353589+00:00
+  reviewed_at: 2026-11-07T00:56:09.353589+00:00
+  run_id: sirun_d4b6e2a475d5434eb0f8f547b37e55e7

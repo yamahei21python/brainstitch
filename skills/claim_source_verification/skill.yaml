@@ -1,0 +1,33 @@
+name: claim_source_verification
+title: Claim Source Verification
+description: Check a factual claim, product variant, rule limit, whether a service can be connected, or whether an option exists in an area or market against its primary source and a wide sweep, keep a named anchor document separate from outside thresholds, recompute any derived total before stating it as settled, and retract it plainly when a source contradicts it.
+category: Work and knowledge
+include_in_prompt: false
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - assistant-msg-9d037369
+  - assistant-msg-42b2a676
+  - assistant-msg-f3372ae0
+  - message:04fd021b
+  - message:a7b9b650
+  - message:db9f3dc6
+  - message:8c3b31cd-01f7-47a7-a0f3-640b5c6d6ace
+  - message:assistant-msg-01a26a6b-527b-7b9a-b3f6-25d8627f1f1e
+  - message:assistant-msg-01a26a6b-a8b3-7b55-84a8-0f208548d1fc
+  - message:0b099323-50f6-4e5c-87ad-d8e19884375f
+  - message:32123c85-418f-4625-8461-137e8ddf741d
+  - message:370bab65-1a48-4284-a65b-ab596207768f
+  - message:62b066eb-0047-451a-b1f0-78ac09da4dd9
+  - message:5e3e6132-3ac1-4139-98cc-fba674f535f2
+  - message:0c4f33f7-8d0c-4ce3-995b-604e3b3e511d
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one own capability, total, product variant or rule limit claim appears in evidence and it cites a primary source checked in the same turn, with any total recomputed from its line items, and no settled claim or correction is retracted after a later check contradicts it. A window with no such claim is inconclusive rather than a pass.
+    window_days: 30
+  needs_review: false
+  rationale: 'Settled claims stated from memory have been retracted after a source check three times: a capability claim and a rounded total on 2026-11-11, and on 2026-12-12 a half bottle variant taken from a single guide plus an alcohol carry-on limit corrected to a cosmetics limit, both retracted after the user asked for more research. Delegated acceptance verification covers delegate-reported numbers only and live status verification covers liveness only, so this skill owns the primary-source check for capability, existence and rule claims, the line-item recompute, correction verification, and the plain retraction.'
+  review_after: 2027-01-12T21:53:00+09:00
+  reviewed_at: 2026-12-13T21:53:00+09:00
+  run_id: sirun_5903bd9839784a249bf79f1f95e65b18

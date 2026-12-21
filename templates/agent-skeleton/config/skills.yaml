@@ -1,0 +1,4 @@
+# runtimeが読み書きする接続状態ファイルの置き場。
+# 接続状態（connected等）を手で捏造しない。初回は空でよい。
+version: 1
+entries: {}

@@ -1,0 +1,33 @@
+name: validate-pr
+# PR 時の必須チェック（docs/gate.md の `validate` check）。job 名は gate が
+# 参照する "validate" に固定する。validate-audit.yml（6h毎の事後監査）と
+# 役割を分け、こちらはマージ前に止める。
+# 無料枠を意識し軽量に: 単一 job、依存は requirements.txt のみ、
+# 同一 PR の再 push では古い実行をキャンセルする。
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: validate-pr-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Action は commit SHA pin（validate-audit.yml と同じ方針）。
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: install deps
+        run: python3 -m pip install --quiet -r requirements.txt
+      # 秘密スキャンは validate 内蔵分と独立に単独ステップで実行し、
+      # 失敗箇所を切り分けられるようにする（fail-fast）。
+      - name: secret scan
+        run: python3 tools/scan_secrets.py --repo .
+      # render はしない: index の陳腐化を PR 時点で検出するため。
+      # （validate-audit 側は render 後に検証する事後監査。）
+      - name: validate (repo-only)
+        run: python3 tools/validate.py --repo-only --repo .
+      - name: tests
+        run: python3 -m unittest discover -s tests -v

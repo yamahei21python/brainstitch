@@ -1,0 +1,25 @@
+name: ambiguous_question_disambiguation
+title: Ambiguous Question Disambiguation
+description: Ask which thing an ambiguous message, a bare alphanumeric code, or a product name shared by distinct products means before you answer it, instead of guessing the likeliest referent.
+category: Communication
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:87f5c826-e717-4cf5-856c-4f8f7f1bc806
+  - message:assistant-msg-4d733f95-c3bf-42e8-a39a-6df56ed17cb6
+  - message:1ad10b9a-a943-4961-8287-2e6983a7e756
+  - ~/dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md
+  - message:573e96f7-ebb0-4dca-96fb-d1e862dd5a18
+  - message:assistant-msg-01a273e0-3d85-76bb-9e9b-8c17797d9588
+  - message:a86d3898-8e43-4095-948e-b05b8aaf6b50
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one ambiguous short question or bare code appears in evidence and the agent asks which referent the user means before answering, with no user correction that the referent was wrong. A window with no ambiguous short question or bare code is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'Guessing the referent of a short message has drawn a one-line user correction twice: a short word on 2026-11-30 (message:87f5c826-e717-4cf5-856c-4f8f7f1bc806, corrected in message:1ad10b9a-a943-4961-8287-2e6983a7e756) and a bare alphanumeric code on 2026-12-14 answered as a marketplace listing when it was a laptop model number (message:573e96f7-ebb0-4dca-96fb-d1e862dd5a18, corrected in message:a86d3898-8e43-4095-948e-b05b8aaf6b50). No other skill covers referent choice, so this skill owns the narrow trigger and the single action of asking which candidate the user means before answering.'
+  needs_review: false
+  review_after: 2027-01-13T21:50:00+09:00
+  reviewed_at: 2026-12-14T21:50:00+09:00
+  run_id: sirun_ecff387ef3054112a896921baac6d3df

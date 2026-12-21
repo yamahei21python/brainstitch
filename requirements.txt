@@ -1,0 +1,14 @@
+# muse-brain 本体（tools/）の Python 依存。実コードの import 実測に基づく。
+# - yaml: tools/brain_common.py, tools/verify_tools.py
+# - cryptography: tools/github_app.py（GitHub App JWT 署名）
+# 版は CI（validate-audit.yml / validate-pr.yml）と
+# tools-registry/registry.yaml（muse-brain-venv）の pin に合わせる。
+# それ以外は標準ライブラリのみ。
+PyYAML==6.0.1
+cryptography==51.0.1
+
+# 以下は本体の必須依存ではない（各コンポーネント側で個別に導入する。
+# 版 pin は未確定のため、ここでは有効化しない）:
+# - trafilatura: tools-dist/local-search/wrapper.py（install.sh が venv に導入）
+# - playwright, Pillow: skills/imozuru/scripts/ のガイド画像生成のみ
+# - jieba: tools-dist/last30days/ の任意依存（無くても動作する想定）

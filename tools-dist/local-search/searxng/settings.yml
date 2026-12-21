@@ -1,0 +1,34 @@
+# SearXNG settings for the local search stack (single user, VM-local).
+# Kept minimal on purpose: JSON format on, limiter off (localhost + tailnet only),
+# a small engine set so a search does not wait on many blocked engines.
+use_default_settings: true
+general:
+  instance_name: "muse-local-search"
+  debug: false
+  enable_metrics: false
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "auto"
+  formats:
+    - html
+    - json
+limiter:
+  enabled: false
+engines:
+  - name: duckduckgo
+    engine: duckduckgo
+    shortcut: ddg
+    disabled: false
+  - name: wikipedia
+    engine: wikipedia
+    shortcut: wp
+    disabled: false
+  - name: openstreetmap
+    engine: openstreetmap
+    shortcut: osm
+    disabled: false
+server:
+  port: 8888
+  bind_address: "127.0.0.1"
+  limiter: false

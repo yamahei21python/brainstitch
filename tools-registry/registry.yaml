@@ -1,0 +1,338 @@
+# tools-registry: ツール導入の宣言的manifest（正本）
+#
+# 設計判断:
+# - 宣言（このファイル）と手順（<name>.md）と実状態（各agentローカル）を分ける。
+#   repoに書くのは「何を・どの版で・どう入れ・どう確かめるか」だけ。
+#   導入済みかどうかは各VMの実状態で、verify_tools.py がその場で判定する。
+#   状態をrepoに書くと即座に嘘になるため、状態欄は持たない。
+# - install は冪等であること（再実行しても壊れない）。自動実行はしない。
+#   install_cmd は人間/agentが読んで実行する手順の要約で、詳細は <name>.md。
+# - verify は副作用なし・決定論。presence（パス存在）→ version_cmd → health_cmd
+#   の順に判定し、未導入は fail でなく absent と報告する。
+# - version は pin する。pin が無いものは version: unpinned と明記し、
+#   verify は実測値を出すだけ（不一致判定しない）。
+# - secrets: none / vault / local-file。実値は絶対に書かない。参照名のみ。
+# - scope: common（全agent同じ導入）/ agent-local（agentごとに状態・設定が違う）
+#   / undecided（導入自体が未決定。install_cmd は書かない）。
+version: 1
+tools:
+  - name: local-search
+    purpose: ローカル検索基盤（SearXNG検索＋Trafilatura抽出、wrapper HTTP）
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: local-search.md
+    presence:
+      - ~/workspace/search-stack/app/wrapper.py
+      - ~/workspace/custom-connectors/custom.local-search/bin/local_search.py
+    install_cmd: "tools-dist/local-search/install.sh（settings/unit/wrapper配布済み、venv＋SearXNG srcは取得手順、secretは現地生成）"
+    verify_cmd: "python3 ~/workspace/custom-connectors/custom.local-search/bin/local_search.py health"
+    health_cmd: "python3 ~/workspace/custom-connectors/custom.local-search/bin/local_search.py health"
+    secrets: none
+    depends_on: []
+    notes: "127.0.0.1:8899 wrapper / 8888 SearXNG。外部公開しない。tailnet bind不可（VM仕様）"
+  - name: context-mode
+    purpose: 長文・ログのローカル索引検索（SQLite FTS5）、出力要約サンドボックス
+    scope: common
+    status: adopted
+    version: "2.2.21"
+    doc: context-mode.md
+    presence:
+      - ~/workspace/tools/context-mode/node_modules/context-mode
+      - ~/workspace/custom-skills/context-mode-logs/scripts/ctx.py
+    install_cmd: "npm install --prefix ~/workspace/tools/context-mode context-mode@2.2.21"
+    version_cmd: "node -e \"console.log(require(process.env.HOME+'/workspace/tools/context-mode/node_modules/context-mode/package.json').version)\""
+    verify_cmd: "python3 ~/workspace/custom-skills/context-mode-logs/scripts/ctx.py stats"
+    secrets: none
+    depends_on: [node]
+    notes: "索引は ~/.context-mode。私的文書は purge。hook連携はしない（本人決定）"
+  - name: muse-xkit
+    purpose: X（Twitter）をAPIキー・cookieなしで読む（FxEmbed/Nitter/SearXNG/Exa）
+    scope: common
+    status: adopted
+    version: "repo-bundled"
+    doc: muse-xkit.md
+    presence:
+      - ~/workspace/custom-skills/muse-xkit/SKILL.md
+    install_cmd: "skill配布で入る（skills/muse-xkit）。追加導入なし"
+    verify_cmd: "test -f ~/workspace/custom-skills/muse-xkit/SKILL.md"
+    secrets: none
+    depends_on: [local-search]
+    notes: "Xログイン禁止。LOCAL_NOTES.md のローカルルールが正本より優先"
+  - name: opencode-runner
+    purpose: opencode委託の入口（Gemini Lite / Zro レーン振り分け）
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: opencode-runner.md
+    presence:
+      - ~/workspace/opencode-runner/run.py
+    install_cmd: "手順は opencode-runner.md（Mac側opencodeサーバー＋Tailscale前提）"
+    verify_cmd: "test -f ~/workspace/opencode-runner/run.py"
+    secrets: vault
+    depends_on: []
+    notes: "Zenは緊急時のみ。Macスリープで切断。鍵はVault/接続経由、repoに書かない"
+  - name: agy-deliver
+    purpose: Antigravity成果物の受け取り（MANIFEST＋sha256検証付き回収）
+    scope: common
+    status: adopted
+    version: "repo-bundled"
+    doc: agy-deliver.md
+    presence:
+      - ~/workspace/agy-deliver/agy_get.py
+      - ~/workspace/agy-deliver/PROTOCOL_BLOCK.md
+    install_cmd: "repo内 tools-dist/agy-deliver/ を ~/workspace/agy-deliver/ へ複写（手順は agy-deliver.md）"
+    verify_cmd: "python3 ~/workspace/agy-deliver/agy_get.py --help"
+    secrets: none
+    depends_on: []
+    notes: "brief末尾に PROTOCOL_BLOCK.md を逐語で貼る。outbox/ の MANIFEST.json＋DELIVERY で受領"
+  - name: agent-watch
+    purpose: 課題ボード登録・監視（委託/長時間作業の生存と状態）
+    scope: agent-local
+    status: adopted
+    version: "repo-bundled"
+    doc: agent-watch.md
+    presence:
+      - ~/workspace/bin/agent-watch.py
+    install_cmd: "repo内 tools-dist/agent-watch/agent-watch.py を ~/workspace/bin/ へ複写（hook agent-run-watch 120秒ポーリングと対）"
+    verify_cmd: "python3 ~/workspace/bin/agent-watch.py --help"
+    secrets: none
+    depends_on: []
+    notes: "runner/Antigravityラッパーは自動登録するので二重登録しない"
+  - name: grok-build-cli
+    purpose: Grok Build CLI（X検索等の検証候補）
+    scope: agent-local
+    status: adopted-not-logged-in
+    version: "1.0.70"
+    doc: grok-build-cli.md
+    presence:
+      - ~/.grok/bin/grok
+    install_cmd: "公式インストーラ https://x.ai/cli/install.sh（中身を読んでから実行）"
+    version_cmd: "~/.grok/bin/grok --version"
+    verify_cmd: "test -x ~/.grok/bin/grok"
+    secrets: local-file
+    depends_on: []
+    notes: "未ログイン（本人のGrok/xAIアカウントなし）。使える claim 禁止。login＋x_search実測が条件"
+  - name: rustxng
+    purpose: Rust製メタ検索（SearXNG代替候補、隔離テスト済み）
+    scope: undecided
+    status: not-adopted
+    version: "1.0.2"
+    doc: rustxng.md
+    presence:
+      - ~/workspace/rustxng-v1-test
+    install_cmd: null
+    verify_cmd: null
+    secrets: none
+    depends_on: []
+    notes: "TLS問題は解消。日本語品質が現行SearXNGに大きく劣り置き換え不可。導入未決定"
+  - name: yt-dlp
+    purpose: 動画・字幕ダウンロード（日本語自動字幕、形式一覧）
+    scope: common
+    status: adopted
+    version: "2026.12.12"
+    doc: yt-dlp.md
+    presence:
+      - ~/workspace/bin/yt-dlp
+    install_cmd: "手順は yt-dlp.md（tools-venv、certifi除去必須、node JSランタイム設定）"
+    verify_cmd: "~/workspace/bin/yt-dlp --version"
+    secrets: none
+    depends_on: []
+    notes: "certifiがあるとVM出口TLSで失敗する。除去必須"
+  - name: last30days
+    purpose: 直近30日の話題調査（HN・GitHub・YouTube、X抜き固定）
+    scope: common
+    status: adopted
+    version: "5.1.0"
+    doc: last30days.md
+    presence:
+      - ~/workspace/bin/last30days
+    install_cmd: "repo内 tools-dist/last30days/ を ~/workspace/custom-skills/last30days/ へ複写し wrapper.sh を ~/workspace/bin/last30days へ（X抜き、cookie読取なし）"
+    verify_cmd: "~/workspace/bin/last30days --help"
+    secrets: none
+    depends_on: []
+    notes: "RedditはVM出口IPから403で読めない。SearXNG site:reddit.comで代替。Xは方針により使わない"
+  - name: age
+    purpose: ファイル暗号化（鍵配布・バックアップ暗号化）
+    scope: common
+    status: adopted
+    version: "1.2.1"
+    doc: age.md
+    presence:
+      - ~/workspace/bin/age-linux/age
+    install_cmd: "手順は age.md（公式releaseバイナリをbin配下へ）"
+    version_cmd: "~/workspace/bin/age-linux/age --version"
+    verify_cmd: "~/workspace/bin/age-linux/age --version"
+    secrets: local-file
+    depends_on: []
+    notes: "age-darwinはMac用配置先（現状空）。秘密鍵はrepoに入れない"
+  - name: rtk
+    purpose: シェル出力圧縮（Mac由来指示でコマンドに前置）
+    scope: common
+    status: adopted
+    version: "1.1.0"
+    doc: rtk.md
+    presence:
+      - ~/workspace/bin/rtk
+    install_cmd: "github.com/rtk-ai/rtk の release から取得（16MBバイナリはgitに入れない）。手順は rtk.md"
+    version_cmd: "~/workspace/bin/rtk --version"
+    verify_cmd: "~/workspace/bin/rtk --version"
+    secrets: none
+    depends_on: []
+    notes: "前置ルールはAGENTS.md側。出力圧縮が目的"
+  - name: delegate-launch
+    purpose: 委託・長時間コマンドの起動確認（生存＋ログ新鮮さ判定）
+    scope: common
+    status: adopted
+    version: "repo-bundled"
+    doc: delegate-launch.md
+    presence:
+      - ~/workspace/bin/delegate_launch.py
+    install_cmd: "手順は delegate-launch.md（単一Pythonスクリプト配置）"
+    verify_cmd: "python3 ~/workspace/bin/delegate_launch.py --help"
+    secrets: none
+    depends_on: []
+    notes: "起動受付だけで実行中と言わないための必須経路（AGENTS.md）"
+  - name: cloudflared
+    purpose: Cloudflare Tunnelクライアント
+    scope: agent-local
+    status: adopted
+    version: "2026.12.0"
+    doc: cloudflared.md
+    presence:
+      - ~/workspace/bin/cloudflared
+    install_cmd: "手順は cloudflared.md（公式バイナリ配置）"
+    version_cmd: "~/workspace/bin/cloudflared --version"
+    verify_cmd: "~/workspace/bin/cloudflared --version"
+    secrets: local-file
+    depends_on: []
+    notes: "トンネル認証情報はローカルのみ。repoに入れない"
+  - name: ssh-mba
+    purpose: Mac（MBA）へのSSH/scp/rsync接続ラッパー群
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: ssh-mba.md
+    presence:
+      - ~/workspace/bin/ssh-mba
+      - ~/workspace/bin/scp-mba
+      - ~/workspace/bin/ssh-rsync-mba
+    install_cmd: "手順は ssh-mba.md（tailnet＋runtime-proxy CONNECT経由）"
+    verify_cmd: "test -x ~/workspace/bin/ssh-mba"
+    secrets: local-file
+    depends_on: []
+    notes: "MacMuse固有。鍵はローカルのみ。Macスリープで切断、作業中caffeinate"
+  - name: zen-proxy
+    purpose: Zen無料枠リクエストのMac出口中継＋枠確認
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: zen-proxy.md
+    presence:
+      - ~/workspace/bin/zen_proxy_relay.py
+      - ~/workspace/bin/zen_free_check.py
+    install_cmd: "手順は zen-proxy.md"
+    verify_cmd: "test -f ~/workspace/bin/zen_proxy_relay.py"
+    secrets: none
+    depends_on: [opencode-runner]
+    notes: "Zenは緊急時のみ（通常はrunnerのGemini/Zroレーン）"
+  - name: resident-hooks
+    purpose: agent固有の常駐hook群（監視・heal・定期確認）
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: resident-hooks.md
+    presence:
+      - ~/hooks/scripts/agent-run-watch.sh
+    install_cmd: null
+    verify_cmd: "test -d ~/hooks/scripts"
+    secrets: none
+    depends_on: []
+    notes: "共通化しない。各agentの役割依存（agent-run-watch、agy-orphan-watch、ene-keepalive、estama系、bbs系等）"
+  - name: uv
+    purpose: Pythonパッケージ・venv管理（基盤）
+    scope: common
+    status: adopted
+    version: unpinned
+    doc: uv.md
+    presence:
+      - ~/.local/bin/uv
+    install_cmd: "公式インストーラ（uv.md）"
+    version_cmd: "~/.local/bin/uv --version"
+    verify_cmd: "command -v uv"
+    secrets: none
+    depends_on: []
+    notes: "XMuse棚卸しで基盤として共通化決定。版はagent間差あり（X 0.13.6 / Mac 0.13.5）"
+  - name: irodori-cpu
+    purpose: ローカルTTS（GPU不要）
+    scope: common
+    status: candidate
+    version: "0.1.3"
+    doc: irodori-cpu.md
+    presence: []
+    install_cmd: "GitHub release＋モデルDL（irodori-cpu.md、未配布）"
+    verify_cmd: null
+    secrets: none
+    depends_on: []
+    notes: "共通化候補。実体はXMuse側、配布経路未整備"
+  - name: bcalendar
+    purpose: BCalendar CSV/ICS書き出し・復元＋自前ホスト試作
+    scope: common
+    status: candidate
+    version: unpinned
+    doc: bcalendar.md
+    presence: []
+    install_cmd: null
+    verify_cmd: null
+    secrets: none
+    depends_on: []
+    notes: "共通化候補。実体はOPPOMuse側、宣言のみ（取り込まない）"
+  - name: muse-brain-venv
+    purpose: GitHub App JWT署名用venv（cryptography）
+    scope: common
+    status: adopted
+    version: "cryptography 51.0.1"
+    doc: muse-brain-venv.md
+    presence: []
+    install_cmd: "python3 -m venv で作成し cryptography を入れる（muse-brain-venv.md）"
+    verify_cmd: null
+    secrets: local-file
+    depends_on: [uv]
+    notes: "App鍵運用の前提。鍵自体は各agentローカル600、repoに入れない"
+  - name: ai-activity-calendar
+    purpose: 実施したこと記録（public repo、4カレンダー）
+    scope: common
+    status: adopted
+    version: unpinned
+    doc: ai-activity-calendar.md
+    presence:
+      - ~/workspace/muse-activity-calendar
+    install_cmd: "public repo example-user21python/AI-activity-calendar を clone（ai-activity-calendar.md）"
+    verify_cmd: "test -d ~/workspace/muse-activity-calendar"
+    secrets: local-file
+    depends_on: []
+    notes: "記録は公開前提。編集IDはSecrets/ローカルのみ、repoに書かない"
+  - name: agent-local-tools
+    purpose: agent固有ツール群（共通化しない）
+    scope: agent-local
+    status: adopted
+    version: unpinned
+    doc: agent-local-tools.md
+    presence: []
+    install_cmd: null
+    verify_cmd: null
+    secrets: none
+    depends_on: []
+    notes: "browser-harness、musebbs-kit、estama-tracker、invite-only BBS、voice系、phone-bridge。役割依存のため各agent管理"
+  - name: discarded-tools
+    purpose: 捨てる候補（導入しない）
+    scope: undecided
+    status: not-adopted
+    version: unpinned
+    doc: discarded-tools.md
+    presence: []
+    install_cmd: null
+    verify_cmd: null
+    secrets: none
+    depends_on: []
+    notes: "agentphone（米国番号、未使用）、live-test/stt-test（音声実験）。再調査しない"

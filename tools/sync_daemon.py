@@ -1,0 +1,239 @@
+"""sync_daemon（DESIGN §5.4 reject / §5.5、FR-6/FR-7）。
+
+排他ロック内で: postprocess → 帰属判定（1パス1writer）→ reject →
+pre-commit validate → writer別 commit → レーン振り分け → publish。
+--dry-run では commit/push しない。常駐ループは --watch（既定は1サイクル）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from brain_common import (  # noqa: E402
+    atomic_write, default_state_dir, effective_ownership, evacuate,
+    lane_for_paths, load_yaml, repo_lock, writer_for_path,
+)
+from github_app import GitHubApp  # noqa: E402
+from quarantine import Quarantine  # noqa: E402
+from repo_sync import _git, ensure_git_identity, publish, reconcile  # noqa: E402,F401
+from validate import validate_repo  # noqa: E402
+
+
+def changed_paths(repo: Path) -> list[tuple[str, str]]:
+    """(status, path) 一覧。untracked は '??'。"""
+    # --untracked-files=all が無いと新規dir配下の書込が畳まれて見落とす
+    out = _git(repo, "status", "--porcelain", "--untracked-files=all").stdout
+    rows = []
+    for line in out.splitlines():
+        if len(line) > 3:
+            rows.append((line[:2], line[3:].strip().strip('"')))
+    return rows
+
+
+def classify(repo: Path, agent: str) -> dict:
+    """変更を writer へ帰属する。human 所有は skip、未帰属は警告対象。"""
+    writers = effective_ownership(repo, agent)
+    by_writer: dict[str, list[str]] = {}
+    human, unattributed = [], []
+    for status, path in changed_paths(repo):
+        if path.startswith("build/"):
+            continue
+        writer = writer_for_path(writers, path)
+        if writer is None:
+            # human 所有（daemon は commit しない）か未帰属か
+            from brain_common import glob_match
+            human_spec = writers.get("human", {})
+            if any(glob_match(p, path) for p in human_spec.get("allow", [])) and \
+                    not any(glob_match(p, path) for p in human_spec.get("exclude", [])):
+                human.append(path)
+            else:
+                unattributed.append(path)
+            continue
+        designated = writers[writer].get("designated")
+        if designated and designated not in (agent, "TBD"):
+            by_writer.setdefault("__reject__", []).append(path)
+            continue
+        by_writer.setdefault(writer, []).append(path)
+    return {"by_writer": by_writer, "human": human, "unattributed": unattributed}
+
+
+def reject_paths(repo: Path, paths: list[str], backup_root: Path,
+                 dry_run: bool = False) -> list[str]:
+    """担当外書き込みを退避＋HEAD 復元（DESIGN §5.4）。"""
+    done = []
+    for rel in paths:
+        path = repo / rel
+        if dry_run:
+            done.append(rel)
+            continue
+        if path.is_file():
+            evacuate(path, backup_root, "rejected", rel)
+        tracked = _git(repo, "ls-files", "--error-unmatch", rel,
+                       check=False).returncode == 0
+        if tracked:
+            _git(repo, "restore", "--worktree", "--", rel)
+        elif path.exists():
+            path.unlink()
+        done.append(rel)
+    return done
+
+
+DEBOUNCE_STATE = "sync-daemon-state.json"
+
+
+def _debounce_minutes(repo: Path, override: float | None) -> float:
+    if override is not None:
+        return override
+    cfg = load_yaml(repo / "config" / "brain.yaml") or {}
+    return float(cfg.get("sync_debounce_minutes", 15))
+
+
+def load_debounce_state(state_dir: Path) -> dict:
+    """永続化されたデバウンス窓を読む。壊れていれば空として扱う。"""
+    path = state_dir / DEBOUNCE_STATE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("pending"), list):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"window_started_at": None, "pending": [], "last_publish_at": None}
+
+
+def save_debounce_state(state_dir: Path, state: dict) -> None:
+    atomic_write(state_dir / DEBOUNCE_STATE,
+                 json.dumps(state, ensure_ascii=False).encode())
+
+
+def debounce_decision(state: dict, new_sync: list[dict], now_epoch: float,
+                      debounce_minutes: float, force: bool = False) -> dict:
+    """窓の判定（純関数）。publish すべき commit 列と新 state を返す。
+
+    窓は最初の pending commit 時刻から固定（後続 commit で延長しない）。
+    force（--now）か窓満了で pending 全件を publish 対象にする。
+    """
+    pending = list(state.get("pending") or []) + list(new_sync)
+    started = state.get("window_started_at")
+    if pending and started is None:
+        started = now_epoch
+    due = bool(pending) and (force or debounce_minutes <= 0
+                             or now_epoch - started >= debounce_minutes * 60)
+    if due:
+        return {"publish": pending, "held": [],
+                "state": {"window_started_at": None, "pending": [],
+                          "last_publish_at": now_epoch}}
+    return {"publish": [], "held": pending,
+            "state": {"window_started_at": started, "pending": pending,
+                      "last_publish_at": state.get("last_publish_at")},
+            "window_ends_at": (started + debounce_minutes * 60
+                               if started is not None else None)}
+
+
+def run_cycle(repo: Path, agent: str = "MacMuse", dry_run: bool = False,
+              now: bool = False, backup_root: Path | None = None,
+              state_dir: Path | None = None,
+              debounce_minutes: float | None = None,
+              now_epoch: float | None = None) -> dict:
+    state_dir = state_dir or default_state_dir()
+    backup_root = backup_root or (Path.home() / "backups")
+    app = GitHubApp(agent, dry_run=dry_run)
+    with repo_lock(state_dir / "muse-repo.lock") as locked:
+        if locked is None:
+            return {"action": "skip-locked"}
+        cls = classify(repo, agent)
+        rejected = reject_paths(repo, cls["by_writer"].pop("__reject__", []),
+                                backup_root, dry_run)
+        quarantine = Quarantine(state_dir)
+        quarantined = set(quarantine.quarantined_paths())
+        commits = []
+        for writer, paths in sorted(cls["by_writer"].items()):
+            paths = [p for p in paths
+                     if str((repo / p).resolve()) not in quarantined]
+            if not paths:
+                continue
+            lane = lane_for_paths(paths)
+            subject = f"{writer}: update {len(paths)} file(s)"
+            if dry_run:
+                commits.append({"sha": "dry-run", "subject": subject,
+                                "writer": writer, "agent": agent,
+                                "paths": paths, "lane": lane})
+                continue
+            vres = validate_repo(repo, agent=agent)
+            if vres.errors:
+                return {"action": "validate-failed", "errors": vres.errors,
+                        "rejected": rejected}
+            # identity 無し clone でも commit できるよう bot identity を補完
+            ensure_git_identity(repo, agent)
+            _git(repo, "add", "--", *paths)
+            _git(repo, "commit", "-m", subject, "-m",
+                 f"Writer: {writer}\nAgent: {agent}")
+            sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            commits.append({"sha": sha, "subject": subject, "writer": writer,
+                            "agent": agent, "paths": paths, "lane": lane})
+        published = []
+        sync_commits = [c for c in commits if c["lane"] == "sync"]
+        review_commits = [c for c in commits if c["lane"] == "review"]
+        # 15分デバウンス（§5.5）: 窓は state file に永続化し再起動で消えない。
+        # dry-run では state を書かず、判定だけ返す。
+        epoch = time.time() if now_epoch is None else now_epoch
+        minutes = _debounce_minutes(repo, debounce_minutes)
+        state = load_debounce_state(state_dir)
+        decision = debounce_decision(state, sync_commits, epoch, minutes,
+                                     force=now)
+        if decision["publish"]:
+            published.append(publish(repo, decision["publish"], "sync",
+                                     agent, app, dry_run=dry_run))
+        if not dry_run:
+            save_debounce_state(state_dir, decision["state"])
+        for c in review_commits:
+            published.append(publish(repo, [c], "review", agent, app,
+                                     dry_run=dry_run))
+        return {"action": "cycle-done", "commits": commits,
+                "published": published, "rejected": rejected,
+                "debounce": {"held": [c["sha"] for c in decision["held"]],
+                             "window_ends_at": decision.get("window_ends_at"),
+                             "minutes": minutes},
+                "human_skip": cls["human"], "unattributed": cls["unattributed"],
+                "app_dry_run": app.dry_run}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="sync daemon（1サイクル既定）")
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--now", action="store_true", help="デバウンス無視で即時")
+    ap.add_argument("--watch", action="store_true", help="常駐ループ")
+    ap.add_argument("--interval", type=int, default=60)
+    ap.add_argument("--debounce-minutes", type=float, default=None,
+                    help="既定は config/brain.yaml の sync_debounce_minutes")
+    ap.add_argument("--max-cycles", type=int, default=0,
+                    help="--watch の上限サイクル数（0=無制限、テスト用）")
+    args = ap.parse_args(argv)
+    cycles = 0
+    while True:
+        try:
+            result = run_cycle(Path(args.repo), args.agent,
+                               dry_run=args.dry_run, now=args.now,
+                               debounce_minutes=args.debounce_minutes)
+        except Exception as e:  # 常駐は1サイクルの失敗で死なない
+            result = {"action": "cycle-error", "error": str(e)}
+            if not args.watch:
+                print(json.dumps(result, ensure_ascii=False, default=str))
+                return 1
+        print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
+        cycles += 1
+        if not args.watch or (args.max_cycles and cycles >= args.max_cycles):
+            return 0
+        try:
+            time.sleep(args.interval)
+        except KeyboardInterrupt:
+            return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

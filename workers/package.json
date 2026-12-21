@@ -1,0 +1,10 @@
+{
+  "description": "muse-brain central sync API (Cloudflare Workers, no external dependencies)",
+  "name": "muse-brain-sync-worker",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

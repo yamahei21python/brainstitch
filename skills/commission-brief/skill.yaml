@@ -1,0 +1,5 @@
+name: "commission-brief"
+title: "Commission Brief"
+description: "Write, improve and pre-flight-review delegation briefs (調査・実験brief) for external agents such as Antigravity and opencode: quantified acceptance criteria, source discipline, scope-definition consistency, attachment cross-checks. Use when asked to write a brief, delegate research, review a delegation text, or do a pre-send check."
+category: "Delegation and external agents"
+include_in_prompt: true

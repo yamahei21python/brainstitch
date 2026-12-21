@@ -1,0 +1,12 @@
+# redact / PII パターン（DESIGN §3.7/§5.7）。excerpt 生成と validate で共有。
+rules:
+  - type: email
+    pattern: "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+  - type: phone
+    pattern: "\\b0\\d{1,4}-\\d{1,4}-\\d{3,4}\\b"
+  - type: card
+    pattern: "\\b(?:\\d[ -]?){15,16}\\b"
+  - type: long_id
+    pattern: "\\b\\d{12,}\\b"
+  - type: token_url
+    pattern: "https?://[^\\s]*[?&](token|key|secret|password)=[^\\s&]+"

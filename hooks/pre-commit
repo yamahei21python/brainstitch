@@ -1,0 +1,3 @@
+#!/bin/sh
+# muse-brain pre-commit: validate local full（DESIGN §5.7）
+exec python3 "$(git rev-parse --show-toplevel)/tools/validate.py" --repo "$(git rev-parse --show-toplevel)"
