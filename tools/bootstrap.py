@@ -2,8 +2,9 @@
 """fresh-clone から動く private instance を作る one-command bootstrap。
 
 public コード一式を target へコピーし、`fixtures/sample-instance/` の
-サンプル instance（プレースホルダのみ）を重ねる。秘密・実データはコピー
-しない（public に存在しないため）。既存の空でない target は上書きしない。
+サンプル instance（config/ agents/ memory/、プレースホルダのみ）を重ねる。
+秘密・実データはコピーしない（public に存在しないため）。既存の空でない
+target は上書きしない。
 
 使い方:
   python3 tools/bootstrap.py --target ../my-instance
@@ -18,7 +19,13 @@ import sys
 from pathlib import Path
 
 IGNORE = shutil.ignore_patterns(
-    ".git", "build", "__pycache__", "*.pyc", ".DS_Store", ".pytest_cache")
+    ".git", "build", "dist", "__pycache__", "*.pyc", ".DS_Store",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "node_modules",
+    "*.egg-info")
+
+# サンプル instance のうち target ルートへ重ねるもの。
+# README.md 等の説明文書で public 側のファイルを上書きしない。
+SAMPLE_OVERLAY = ("agents", "config", "memory")
 
 
 def _copy(source: Path, target: Path) -> None:
@@ -40,13 +47,12 @@ def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
     if target.exists():
         target.rmdir()
     _copy(source, target)
-    # サンプル instance をルートへ重ねる（config/・agents/・memory/）
-    for item in sample.iterdir():
-        dest = target / item.name
+    # サンプル instance をルートへ重ねる（config/・agents/・memory/ のみ）
+    for name in SAMPLE_OVERLAY:
+        item = sample / name
         if item.is_dir():
-            shutil.copytree(item, dest, dirs_exist_ok=True, ignore=IGNORE)
-        else:
-            shutil.copy2(item, dest)
+            shutil.copytree(item, target / name, dirs_exist_ok=True,
+                            ignore=IGNORE)
     if init_git:
         subprocess.run(["git", "-C", str(target), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(target), "config", "user.name",
@@ -56,7 +62,8 @@ def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
         subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(target), "commit", "-qm",
                         "bootstrap: public toolkit + sample instance"], check=True)
-    files = sum(1 for p in target.rglob("*") if p.is_file())
+    files = sum(1 for p in target.rglob("*")
+                if p.is_file() and ".git" not in p.parts)
     return {"target": str(target), "files": files, "init_git": init_git}
 
 

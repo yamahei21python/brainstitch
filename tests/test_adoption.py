@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import bootstrap  # noqa: E402
 import hooks_config  # noqa: E402
 import night_sync  # noqa: E402
 import verify_adoption  # noqa: E402
@@ -304,12 +305,7 @@ class VerifyAdoptionTest(unittest.TestCase):
     def _setup(self, tmp: Path):
         # public clone にサンプル instance を重ねた検証用 repo を作る
         repo = tmp / "repo"
-        shutil.copytree(
-            REPO_ROOT, repo,
-            ignore=shutil.ignore_patterns(".git", "build", "__pycache__",
-                                          "*.pyc", ".DS_Store"))
-        shutil.copytree(REPO_ROOT / "fixtures" / "sample-instance", repo,
-                        dirs_exist_ok=True)
+        bootstrap.bootstrap(REPO_ROOT, repo)
         home = tmp / "home"
         hooks_dir = home / "hooks" / "scripts"
         hooks_dir.mkdir(parents=True)

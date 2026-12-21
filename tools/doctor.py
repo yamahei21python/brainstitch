@@ -39,6 +39,13 @@ def _import_ok(name: str) -> bool:
         return False
 
 
+def _counts(rows: list[dict]) -> dict:
+    out = {"ok": 0, "warn": 0, "error": 0}
+    for r in rows:
+        out[r["level"]] = out.get(r["level"], 0) + 1
+    return out
+
+
 def diagnose(repo: Path, agent: str | None = None) -> dict:
     repo = Path(repo)
     rows: list[dict] = []
@@ -104,13 +111,6 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
     return {"repo": str(repo), "rows": rows,
             "counts": _counts(rows), "ok": not any(
                 r["level"] == "error" for r in rows)}
-
-
-def _counts(rows: list[dict]) -> dict:
-    out = {"ok": 0, "warn": 0, "error": 0}
-    for r in rows:
-        out[r["level"]] = out.get(r["level"], 0) + 1
-    return out
 
 
 def main(argv=None) -> int:

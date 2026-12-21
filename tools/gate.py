@@ -52,7 +52,6 @@ def _check_success(checks, required) -> tuple[bool, list[str]]:
 
 def _approved_by_human(reviews, human_login: str | None,
                        head_sha: str) -> tuple[bool, list[str]]:
-    reasons: list[str] = []
     if not human_login:
         return False, ["human_login 未設定（config/brain.yaml）"]
     for r in reviews or []:
@@ -68,8 +67,7 @@ def _approved_by_human(reviews, human_login: str | None,
         if commit_id and head_sha and commit_id != head_sha:
             continue
         return True, []
-    reasons.append(f"{human_login} の APPROVED レビューが無い")
-    return False, reasons
+    return False, [f"{human_login} の APPROVED レビューが無い"]
 
 
 def evaluate_merge(paths, reviews, head_sha: str, checks=None,

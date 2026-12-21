@@ -15,6 +15,11 @@ import doctor  # noqa: E402
 import gate  # noqa: E402
 
 
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True,
+                   capture_output=True)
+
+
 class BootstrapDoctorTest(unittest.TestCase):
     def test_bootstrap_then_doctor_clean(self):
         with tempfile.TemporaryDirectory() as td:
@@ -72,21 +77,17 @@ class GateTest(unittest.TestCase):
     def test_audit_direct_flags_manual_commit(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
-            subprocess.run(["git", "-C", str(repo), "config", "user.name",
-                            "tester"], check=True)
-            subprocess.run(["git", "-C", str(repo), "config", "user.email",
-                            "tester@example.invalid"], check=True)
+            _git(repo, "init", "-q")
+            _git(repo, "config", "user.name", "tester")
+            _git(repo, "config", "user.email", "tester@example.invalid")
             (repo / "a.txt").write_text("a\n", encoding="utf-8")
-            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"],
-                           check=True)
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-qm", "init")
             result = gate.audit_direct(repo, count=5)
             self.assertTrue(result["ok"], result)  # 初期コミットは対象外
             (repo / "b.txt").write_text("b\n", encoding="utf-8")
-            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-            subprocess.run(["git", "-C", str(repo), "commit", "-qm",
-                            "direct change"], check=True)
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-qm", "direct change")
             result = gate.audit_direct(repo, count=5)
             self.assertFalse(result["ok"])
             self.assertTrue(result["direct_candidates"])
