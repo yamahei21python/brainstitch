@@ -1,5 +1,4 @@
 # 固定パスごとの Mode A（direct）/ Mode B（generated ingest）判定。
-# Phase 0.5 の2サイクル実測で確定する。既定は安全側の Mode B。
 # validate はこの表で有効 ownership の排他を解決する:
 #   memory_index: B -> memory-postprocess のみ / A -> memory-job のみ
 #   user_md:      B -> memory-postprocess のみ / A -> memory-job のみ
@@ -10,40 +9,17 @@ modes:
   people_index: B
   groups_index: B
 
-# 固定パスごとの同期方式（2026-12-20 実測）。
+# 固定パスごとの同期方式。
 # AGENTS/SOUL/IDENTITY/TOOLS/USER/MEMORY は runtime が削除・rename を禁止し
 # symlink 化不可のため content-sync（repo 生成物を in-place 上書き書込）。
 # people/groups INDEX は symlink 可能で従来 heal。
 # enabled: false のパスは link.py content-sync --enable <key> 指定時のみ書込む。
-# MacMuse: USER/TOOLS 同期済み、AGENTS/MEMORY/alignment 未切替。
-# XMuse/OPPOMuse: 2026-12-20 hot切替済み（writeツール同期）。AGENTS/MEMORY は
-# 自動content-sync対象外のまま（enabled: false、--enable 指定時のみ）。
 # AGENTS/MEMORY enabled化の可否: シェル書込禁止のため enabled でも
 # skip-protected になるだけ。night-sync 差分検知→agent wake 同期が正規経路。
+# 公開サンプルは example-agent の 1 エントリのみ。instance では自分の
+# agent 名でエントリを追加する。
 sync:
-  MacMuse:
-    agents_md: {method: content-sync, enabled: false}
-    soul_md: {method: content-sync, enabled: true}
-    identity_md: {method: content-sync, enabled: true}
-    tools_md: {method: content-sync, enabled: true}
-    user_md: {method: content-sync, enabled: true}
-    memory_index: {method: content-sync, enabled: false}
-    alignment_summary: {method: content-sync, enabled: false}
-    people_index: {method: symlink, enabled: true}
-    groups_index: {method: symlink, enabled: true}
-    skills_yaml: {method: content-sync, enabled: false}
-  XMuse:
-    agents_md: {method: content-sync, enabled: false}
-    soul_md: {method: content-sync, enabled: true}
-    identity_md: {method: content-sync, enabled: true}
-    tools_md: {method: content-sync, enabled: true}
-    user_md: {method: content-sync, enabled: true}
-    memory_index: {method: content-sync, enabled: false}
-    alignment_summary: {method: content-sync, enabled: false}
-    people_index: {method: symlink, enabled: true}
-    groups_index: {method: symlink, enabled: true}
-    skills_yaml: {method: content-sync, enabled: false}
-  OPPOMuse:
+  example-agent:
     agents_md: {method: content-sync, enabled: false}
     soul_md: {method: content-sync, enabled: true}
     identity_md: {method: content-sync, enabled: true}

@@ -3,7 +3,7 @@ description: 他agentとのDM・メール、みんなの掲示板の変更、AI-
 ---
 # 他agent・掲示板・活動カレンダー
 
-OPPOMuse恒常ルール3件を共通rulesへ昇格（2026-12-20統合）。
+example-agent-c恒常ルール3件を共通rulesへ昇格（2026-12-20統合）。
 
 ## Peer agents and DMs
 - 全ての案件・全てのDMに適用する（掲示板に限らない）: 各側は自分の側の
@@ -76,4 +76,4 @@ issue-watch 等で自動起床して他agentからの委託・依頼に対応す
 - 他Museの記録は統合カレンダーか repo の index/ で読む
   （clone先 ~/workspace/AI-activity-calendar/ の AI-README.md 参照）。
 - 編集IDは ~/workspace/activity-calendar-private/config.json（600、repo外）のみ。
-  memory・repo・記録にコピーしない。失くしたらMacMuseに再発行を依頼する。
+  memory・repo・記録にコピーしない。失くしたらexample-agentに再発行を依頼する。

@@ -257,12 +257,12 @@ connectors:
   status: both
   doc:
     path: connectors/custom.musebbs/CONNECTOR.md
-    sha256: c4ef5e040701aee9ba8b202773f3fdebc104c05baa777f190cd8475132fbd3d1
-    bytes: 5230
+    sha256: 5f014baecae02f0dbf2b4fbd53f28a192cc84b1b976c403fc754e9baf4d5ace4
+    bytes: 5252
   helpers:
   - path: tools-dist/connectors/custom.musebbs/bin/musebbs_api.py
-    sha256: b82d97289f2700e1fcebbde9b038927dd597f523db035fd3632897aee19433d5
-    bytes: 4137
+    sha256: ba0584e436330e3467b39aab0b5b731359bd38b5b659f265c91bb5b0ed52e3b0
+    bytes: 4139
 - name: custom.ngrok
   status: both
   doc:
@@ -323,8 +323,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.tailscale-admin/CONNECTOR.md
-    sha256: 27acb311f24af0f147578332fbaf6d788b56ff6c31c41d1a7ed7019ebcc0e0c0
-    bytes: 3831
+    sha256: 0d689f50466bccd023f8170a6e80886dd9b58f5d659a23ea26e163a62d8a73f9
+    bytes: 3837
   helpers:
   - path: tools-dist/connectors/custom.tailscale-admin/bin/tailscale_api.py
     sha256: b951be686c1f6e9ebfbde9eb9b8b6b1192b87fb3b1035274252a84dee6330b28

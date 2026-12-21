@@ -13,9 +13,14 @@ import time
 import urllib.request
 from pathlib import Path
 
-APP_NAMES = {"MacMuse": "muse-brain-bot-mac", "XMuse": "muse-brain-bot-x",
-             "OPPOMuse": "muse-brain-bot-oppo"}
-KEY_FILES = {"MacMuse": "app-mac.pem", "XMuse": "app-x.pem", "OPPOMuse": "app-oppo.pem"}
+# 個別 agent の App 名・鍵ファイル名は instance 側の設定（この dict を
+# 上書き or 環境で調整する）。既定は agent 名から機械的に導出する。
+APP_NAMES: dict[str, str] = {}
+KEY_FILES: dict[str, str] = {}
+
+
+def app_name_for(agent: str) -> str:
+    return APP_NAMES.get(agent, f"muse-brain-bot-{agent.lower()}")
 
 
 def key_path(agent: str) -> Path:
@@ -53,7 +58,7 @@ def resolve_repo_slug(explicit: str | None = None) -> str | None:
 
 
 class GitHubApp:
-    def __init__(self, agent: str = "MacMuse", repo_slug: str | None = None,
+    def __init__(self, agent: str = "example-agent", repo_slug: str | None = None,
                  app_id: str | None = None, installation_id: str | None = None,
                  dry_run: bool = False):
         self.agent = agent

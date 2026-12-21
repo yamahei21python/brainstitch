@@ -13,6 +13,7 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 |---|---|
 | [operations.md](operations.md) | 常駐運用・登録手順 |
 | [gate.md](gate.md) | App 側マージゲート（保護パス・承認条件） |
+| [sync-operations.md](sync-operations.md) | desired 配布・Workers 管理・client 定期実行・監視 |
 | [approvals.md](approvals.md) | 人間承認ファイルの運用 |
 | [email-triage.md](email-triage.md) | email 方針（確定済み） |
 | [hosts.md](hosts.md) | host 棚卸し（`config/hosts.yaml` の解説） |
@@ -26,9 +27,9 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 
 | 文書 | 内容 |
 |---|---|
-| [COMPOSITION.md](COMPOSITION.md) | 構成比較と最適構成案（2026-12-20） |
+| `docs/COMPOSITION.md`（非公開） | 構成比較と最適構成案（2026-12-20、instance 固有の実測値を含むため未同梱） |
 | `docs/INTEGRATION-2026-12-20.md`（非公開） | 統合で取り込んだもの・捨てたものの記録（実名を含むため公開ツリーには未同梱） |
-| [IMPORT-CLEANUP-2026-12-20.md](IMPORT-CLEANUP-2026-12-20.md) | import/ 整理で削除したファイルと移動先の記録 |
+| `docs/IMPORT-CLEANUP-2026-12-20.md`（非公開） | import/ 整理で削除したファイルと移動先の記録（instance パスを含むため未同梱） |
 
 ## 実施記録ルールの一本化案
 

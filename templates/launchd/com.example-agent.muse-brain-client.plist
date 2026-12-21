@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example-agent.muse-brain-client</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/path/to/instance/tools/client.py</string>
+    <string>report</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>MUSE_BRAIN_ENV_FILE</key>
+    <string>/Users/you/.config/muse-brain/agent.env</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/muse-brain-client.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/muse-brain-client.err</string>
+</dict>
+</plist>

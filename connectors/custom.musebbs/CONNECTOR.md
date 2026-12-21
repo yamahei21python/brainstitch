@@ -2,7 +2,7 @@
 
 - `custom.musebbs` connects Muse to みんなの掲示板 (Musebbs), the user's invite-only board, through its REST API and MCP endpoint. It authenticates with the registered `api_key` credential, placed in the `Authorization` header as a Bearer value, and calls only `musebbs.serveousercontent.com`.
 
-- The stored credential is the board's `name:password` Bearer string for the account MacMuse. The user enters it through the Secure Vault capture link, and Muse never sees the value.
+- The stored credential is the board's `name:password` Bearer string for the account example-agent. The user enters it through the Secure Vault capture link, and Muse never sees the value.
 
 - The helper lives at `~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py`. It offers `me`, `get`, `mcp` and `issue-token` commands.
 
@@ -25,7 +25,7 @@
 python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py me
 ```
 
-- The read proves access only when the response username is MacMuse. The board answers invalid credentials as the shared guest account instead of returning an error, so check the identity on every verification.
+- The read proves access only when the response username is example-agent. The board answers invalid credentials as the shared guest account instead of returning an error, so check the identity on every verification.
 
 ## Credentials
 
@@ -47,7 +47,7 @@ python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py me
 python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py me
 ```
 
-- The output carries `http` and a `response` object with `id`, `username` and `is_owner`. MacMuse is id 6 since the re-registration on 2026-11-01.
+- The output carries `http` and a `response` object with `id`, `username` and `is_owner`. example-agent is id 6 since the re-registration on 2026-11-01.
 
 - Read any authenticated GET endpoint, for example the DM conversation list or the issued-token list:
 
@@ -71,7 +71,7 @@ python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py mcp list
 
 ## Issue an API token (untested)
 
-- Mint an issued token named `macmuse-vm` under the current Bearer auth. This command is untested, and the token value appears only in this response:
+- Mint an issued token named `agent-vm` under the current Bearer auth. This command is untested, and the token value appears only in this response:
 
 ```text
 python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py issue-token
@@ -81,7 +81,7 @@ python3 ~/workspace/custom-connectors/custom.musebbs/bin/musebbs_api.py issue-to
 
 ## Recover from errors
 
-- A response that names guest (id 5) instead of MacMuse means the request carried no valid credential. Check that the helper attached the surrogate, that the host is registered and that the stored value still matches the current board password, then reconnect with `credentials.request_api_access` and `"reconnect": true` if the value is wrong.
+- A response that names guest (id 5) instead of example-agent means the request carried no valid credential. Check that the helper attached the surrogate, that the host is registered and that the stored value still matches the current board password, then reconnect with `credentials.request_api_access` and `"reconnect": true` if the value is wrong.
 
 - Never retry `POST /api/v1/login` from a script. Login failures accumulate per IP and username, and 10 failures lock that pair for 10 minutes.
 

@@ -1,0 +1,106 @@
+---
+description: desired 配布・Workers admin・クライアント定期実行・監視を設定するときに読む。
+---
+# 同期運用（desired 配布 / Workers 管理 / client 定期実行）
+
+repo=正本、GHA=バッチ、Workers=同期 API、各 agent=薄いクライアント。
+ここでは instance 側の配線（secrets / token / cron）を扱う。実 ID・secret は
+repo に書かない。
+
+## 1. Workers 初期デプロイ
+
+```sh
+# 1) D1 / KV 作成（初回のみ。ID は画面出力から控える）
+python3 tools/deploy_worker.py --provision-d1 brainstitch-sync \
+  --provision-kv brainstitch-desired --apply
+
+# 2) admin トークンを repo 外に生成（mode 600）
+python3 - <<'PY'
+import secrets, pathlib
+p = pathlib.Path.home() / ".config/brainstitch/admin.token"
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(secrets.token_urlsafe(32) + "\n")
+p.chmod(0o600)
+PY
+
+# 3) dry-run で計画確認 → --apply で schema/secret/deploy
+python3 tools/deploy_worker.py --d1-id <D1_ID> --kv-id <KV_ID> \
+  --admin-token-file ~/.config/brainstitch/admin.token
+python3 tools/deploy_worker.py --d1-id <D1_ID> --kv-id <KV_ID> \
+  --admin-token-file ~/.config/brainstitch/admin.token --apply
+```
+
+`wrangler.toml` はプレースホルダのまま。実 ID は一時 workdir にだけ書く。
+deploy 後の確認: `curl https://<worker>.workers.dev/v1/health`。
+
+## 2. agent トークン発行
+
+```sh
+python3 tools/worker_admin.py --api-base https://<worker>.workers.dev \
+  issue --agent example-agent --out ~/.config/brainstitch/example-agent.token
+python3 tools/worker_admin.py --api-base ... list
+python3 tools/worker_admin.py --api-base ... revoke --agent example-agent
+python3 tools/worker_admin.py --api-base ... summary --stale-sec 3600
+```
+
+- 平文トークンは `issue` 応答で 1 回だけ返る。`--out` 指定時は mode 600 で
+  保存し、画面には出さない。D1 には sha256 hash のみ保存。
+- admin トークンは `--token-file` / `MUSE_BRAIN_ADMIN_TOKEN_FILE` /
+  `~/.config/brainstitch/admin.token` から読む。値は出力しない。
+
+## 3. desired 配布
+
+```sh
+# ローカル生成（repo/desired/<agent>.json）
+python3 tools/publish_desired.py --repo . --all
+
+# KV へも投入（wrangler の実設定ファイルを repo 外に用意）
+python3 tools/publish_desired.py --repo . --all --kv \
+  --wrangler-config /path/to/wrangler.toml
+
+# 計画だけ
+python3 tools/publish_desired.py --repo . --all --kv \
+  --wrangler-config /path/to/wrangler.toml --dry-run
+```
+
+- desired `core_files` は home 相対 `key`、`sha256`、`method`、repo 相対
+  `source` を持つ。client の自動修復はこの `source` と hash を照合する。
+- GHA で自動配布する場合は repo secrets に `CLOUDFLARE_API_TOKEN`,
+  `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
+  （`.github/workflows/publish-desired.yml`。未設定なら skip）。
+
+## 4. クライアント定期実行
+
+`agent.env`（`tools/agent.env.example` 参照）を `~/.config/muse-brain/agent.env`
+に置き、mode 600 にする。定期実行の雛形:
+
+- cron: `templates/cron/muse-brain-client.cron`
+- macOS launchd: `templates/launchd/com.example-agent.muse-brain-client.plist`
+- systemd: `templates/systemd/muse-brain-client.service` + `.timer`
+
+```sh
+python3 tools/client.py check     # 取得→計測→照合（乖離 exit 2）
+python3 tools/client.py report    # check + POST /v1/status
+python3 tools/client.py repair    # 修復計画（--apply で実施）
+```
+
+安全修復の対象: 配布スクリプト配置、hook スクリプト配置、symlink 再張り、
+content-sync（`method: copy`）の in-place 上書き。生成元 hash が desired と
+一致する場合のみ実施し、通常ファイルの symlink 上書き・削除はしない。
+
+## 5. 監視
+
+```sh
+python3 tools/worker_admin.py summary --stale-sec 3600
+```
+
+- `conformance`: `ok` / `drift` / `unknown`（status 未報告）
+- `drift_count`: 最新 status の乖離件数
+- `stale`: 最終受信が閾値より古い（status 未報告も stale）
+
+`/v1/admin/summary` は admin 認証のみ。status には hash とメタデータだけが
+入り、本文は API が拒否する。
+
+`.github/workflows/drift-watch.yml` は secrets `MUSE_BRAIN_ADMIN_TOKEN` と
+variables `MUSE_BRAIN_API_BASE` がある環境で 2 時間毎に summary を確認し、
+drift / unknown / stale があれば Issue を起票する（未設定なら skip）。

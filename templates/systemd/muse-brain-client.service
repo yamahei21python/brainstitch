@@ -1,0 +1,6 @@
+[Unit]
+Description=muse-brain thin client status report
+[Service]
+Type=oneshot
+Environment=MUSE_BRAIN_ENV_FILE=%h/.config/muse-brain/agent.env
+ExecStart=/usr/bin/python3 %h/instance/tools/client.py report

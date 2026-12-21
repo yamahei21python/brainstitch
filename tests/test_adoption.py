@@ -43,7 +43,7 @@ class DistScriptsTest(unittest.TestCase):
         # agent名の既定値・clone/venvパス・App ID case表・slug直書きが
         # 無いこと（歴史的観測コメント中の agent 名は除く）。
         forbidden = [
-            r"MUSE_BRAIN_AGENT:-MacMuse",
+            r"MUSE_BRAIN_AGENT:-example-agent",
             r"MUSE_BRAIN_REPO:-\$HOME/muse-brain-curator",
             r"MUSE_BRAIN_PY:-\$HOME/muse-brain-venv",
             r"APP_ID=63\d+", r"INSTALLATION_ID=19\d+",

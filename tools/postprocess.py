@@ -132,7 +132,7 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="postprocess ingest")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--kind", required=True,
                     choices=["memory", "people", "groups", "alignment"])
     ap.add_argument("--input", required=True, help="job 出力ファイル")

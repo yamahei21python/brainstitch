@@ -29,6 +29,10 @@ status には hash とメタデータのみ（本文は API が拒否する）�
 | GET | `/v1/status?agent=X&limit=N` | 自 agent / admin（agent 省略は admin のみ） | status 履歴 |
 | POST | `/v1/drift-proposal` | 自 agent / admin | 乖離の採用提案（desired 変更の申し出） |
 | POST | `/mcp` | 要 | MCP tools: `get_desired_state` / `report_status` / `check_conformance` / `get_status_history` |
+| GET | `/v1/admin/agents` | admin | 登録 agent 一覧（hash/token は返さない） |
+| POST | `/v1/admin/agents` | admin | agent token 発行・rotate（平文は応答で1回だけ） |
+| DELETE | `/v1/admin/agents?agent=X` | admin | agent 無効化 |
+| GET | `/v1/admin/summary` | admin | agent 別の最新 conformance・drift 件数・受信時刻 |
 
 認証は agent 別 Bearer トークン。Workers 側は `agents.token_sha256` と
 sha256 照合するだけなので、平文トークンは各 agent の agent.env にしか無い。
@@ -36,9 +40,12 @@ admin は secret `ADMIN_TOKEN_SHA256`（hash のみ）。
 
 ## desired の流れ
 
-GHA（生成側、別担当）が repo から desired JSON（schema:1）を生成し、
-KV key `desired:<agent>` へ put する。クライアントは API 取得に失敗したら
+`tools/publish_desired.py`（GHA `publish-desired.yml` または手動）が
+repo から desired JSON（schema:1）を生成し、`desired/<agent>.json` と
+KV key `desired:<agent>` へ配布する。クライアントは API 取得に失敗したら
 ローカル repo の `desired/<agent>.json` 等へフォールバックする。
+desired の `core_files` は home 相対の固定パス（`key`）、sha256、同期方式
+（`method`: symlink/copy/hot）、repo 相対の生成元（`source`）を持つ。
 
 ## クライアント
 
@@ -60,11 +67,15 @@ python3 -m unittest discover -s tests -v   # repo ルートから
 node --test workers/test/*.test.js         # Workers 側
 ```
 
-## デプロイ（未実施。coordinator が行う）
+## デプロイ（`tools/deploy_worker.py`、実 ID は repo に書かない）
 
-1. D1 データベースと KV namespace を作成し、`wrangler.toml` のプレースホルダを置換
-2. `wrangler d1 execute muse-brain-sync --remote --file=workers/schema.sql`
-3. agent ごとにトークンを発行し、`agents` へ sha256 hash のみ INSERT。
-   平文は各 agent の agent.env へ配布
-4. `wrangler secret put ADMIN_TOKEN_SHA256`（admin トークンの hash）
-5. `wrangler deploy`
+1. `wrangler d1 create brainstitch-sync` と `wrangler kv namespace create brainstitch-desired`
+2. admin トークンを repo 外に生成（例: `~/.config/brainstitch/admin.token`、mode 600）
+3. `python3 tools/deploy_worker.py --d1-id <id> --kv-id <id> --admin-token-file <path> --apply`
+   — 一時 workdir に実 ID 入り `wrangler.toml` を生成し、schema 適用 →
+   `ADMIN_TOKEN_SHA256` 投入 → `wrangler deploy` を実行する（既定は dry-run）。
+4. agent トークンは `tools/worker_admin.py issue --agent X --out <path>` で発行
+   （応答の平文は 1 回だけ。D1 には sha256 hash のみ保存）。
+
+実 ID・secret は commit しない。`wrangler.toml` はプレースホルダのまま保つ。
+デプロイ結果の確認は `worker_admin.py summary` と `/v1/health`。

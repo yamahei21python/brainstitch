@@ -133,7 +133,7 @@ def debounce_decision(state: dict, new_sync: list[dict], now_epoch: float,
                                if started is not None else None)}
 
 
-def run_cycle(repo: Path, agent: str = "MacMuse", dry_run: bool = False,
+def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
               now: bool = False, backup_root: Path | None = None,
               state_dir: Path | None = None,
               debounce_minutes: float | None = None,
@@ -204,7 +204,7 @@ def run_cycle(repo: Path, agent: str = "MacMuse", dry_run: bool = False,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="sync daemon（1サイクル既定）")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--now", action="store_true", help="デバウンス無視で即時")
     ap.add_argument("--watch", action="store_true", help="常駐ループ")

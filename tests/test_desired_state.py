@@ -112,20 +112,37 @@ class DesiredStateTest(unittest.TestCase):
                 hashlib.sha256((self.repo / rel).read_bytes()).hexdigest())
 
         core = {c["key"]: c for c in state["core_files"]}
-        for rel in ("build/AGENTS.TestAgent.md", "build/MEMORY.TestAgent.md",
-                    "AGENTS.md", "USER.md", "ownership.yaml",
-                    "config/brain.yaml", "config/hooks.yaml",
-                    "agents/TestAgent/SOUL.md",
-                    "agents/TestAgent/IDENTITY.md"):
-            self.assertIn(rel, core)
-            self.assertEqual(core[rel]["method"], "copy")
+        # key は home 相対の固定パス、sha256 は repo 側生成元の hash。
+        expected_sources = {
+            "AGENTS.md": "build/AGENTS.TestAgent.md",
+            "SOUL.md": "agents/TestAgent/SOUL.md",
+            "IDENTITY.md": "agents/TestAgent/IDENTITY.md",
+            "USER.md": "agents/TestAgent/USER.md",
+            "MEMORY.md": "build/MEMORY.TestAgent.md",
+            "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md":
+                "build/SUMMARY.TestAgent.md",
+            "memory/people/INDEX.md": "build/PEOPLE_INDEX.TestAgent.md",
+            "memory/groups/INDEX.md": "build/GROUPS_INDEX.TestAgent.md",
+            "config/skills.yaml": "agents/TestAgent/config/skills.yaml",
+        }
+        for key, source in expected_sources.items():
+            if not (self.repo / source).is_file():
+                self.assertNotIn(key, core, source)
+                continue
+            self.assertIn(key, core)
+            self.assertEqual(core[key]["source"], source)
             self.assertEqual(
-                core[rel]["sha256"],
-                hashlib.sha256((self.repo / rel).read_bytes()).hexdigest())
-        # 存在しないもの・時刻入り manifest は載せない
-        self.assertNotIn("agents/TestAgent/config/skills.yaml", core)
-        self.assertNotIn("build/hot-manifest.TestAgent.json", core)
-        self.assertNotIn("agents/TestAgent/TOOLS.md", core)
+                core[key]["sha256"],
+                hashlib.sha256((self.repo / source).read_bytes()).hexdigest())
+        self.assertEqual(core["AGENTS.md"]["method"], "copy")
+        self.assertEqual(core["memory/people/INDEX.md"]["method"], "symlink")
+        self.assertEqual(core["memory/groups/INDEX.md"]["method"], "symlink")
+        # 存在しない生成元（TOOLS.md / config/skills.yaml）は載せない
+        self.assertNotIn("TOOLS.md", core)
+        self.assertNotIn("config/skills.yaml", core)
+        # 時刻入り manifest は載せない
+        self.assertNotIn("build/hot-manifest.TestAgent.json",
+                         {c["source"] for c in state["core_files"]})
 
     def test_deterministic(self):
         first = desired_state.build_desired_state(self.repo, "TestAgent")
@@ -155,8 +172,11 @@ class DesiredStateTest(unittest.TestCase):
         state = desired_state.build_desired_state(
             self.repo, "TestAgent", render_build=False)
         keys = {c["key"] for c in state["core_files"]}
-        self.assertFalse(any(rel.startswith("build/") for rel in keys))
-        self.assertIn("AGENTS.md", keys)
+        sources = {c.get("source") for c in state["core_files"]}
+        self.assertFalse(any((s or "").startswith("build/") for s in sources))
+        # render 無しでは build 生成元が無いので AGENTS.md は載せない。
+        self.assertNotIn("AGENTS.md", keys)
+        self.assertIn("SOUL.md", keys)
 
 
 if __name__ == "__main__":

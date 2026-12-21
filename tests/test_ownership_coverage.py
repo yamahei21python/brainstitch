@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from brain_common import (  # noqa: E402
     effective_ownership, ownership_errors, writer_for_path)
 
-AGENTS = ("MacMuse", "OPPOMuse", "XMuse")
+AGENTS = ("example-agent", "example-agent-c", "example-agent-b")
 
 
 class TestOwnershipCoverage(unittest.TestCase):
@@ -21,7 +21,7 @@ class TestOwnershipCoverage(unittest.TestCase):
                              agent)
 
     def test_previously_undefined_paths_now_covered(self):
-        writers = effective_ownership(REPO_ROOT, "MacMuse")
+        writers = effective_ownership(REPO_ROOT, "example-agent")
         cases = {
             "skills/example/SKILL.md": "skills-maintainer",
             "connectors/custom.example/CONNECTOR.md":
@@ -37,7 +37,7 @@ class TestOwnershipCoverage(unittest.TestCase):
             "rules/example.md": "docs-maintainer",
             "docs/example.md": "docs-maintainer",
             "templates/agent-skeleton/README.md": "docs-maintainer",
-            "agents/MacMuse/AGENTS.overlay.md": "agent",
+            "agents/example-agent/AGENTS.overlay.md": "agent",
             "config/brain.yaml": "config-maintainer",
             "ownership.yaml": "config-maintainer",
         }
@@ -46,12 +46,12 @@ class TestOwnershipCoverage(unittest.TestCase):
                              path)
 
     def test_agent_overlay_is_own_agent_only(self):
-        writers = effective_ownership(REPO_ROOT, "MacMuse")
+        writers = effective_ownership(REPO_ROOT, "example-agent")
         self.assertIsNone(
-            writer_for_path(writers, "agents/XMuse/AGENTS.overlay.md"))
+            writer_for_path(writers, "agents/example-agent-b/AGENTS.overlay.md"))
 
     def test_human_only_paths_stay_undefined(self):
-        writers = effective_ownership(REPO_ROOT, "MacMuse")
+        writers = effective_ownership(REPO_ROOT, "example-agent")
         for path in ("memory/approvals/example.yaml",
                      "memory/entities/preferences/other/x.md"):
             self.assertIsNone(writer_for_path(writers, path), path)
@@ -59,7 +59,7 @@ class TestOwnershipCoverage(unittest.TestCase):
     def test_every_top_level_dir_has_a_writer(self):
         # 新しいトップレベルが増えたら ownership 追加を強制する。
         # memory/ は curator 等の部分定義のため代表パスで確認する。
-        writers = effective_ownership(REPO_ROOT, "MacMuse")
+        writers = effective_ownership(REPO_ROOT, "example-agent")
         representatives = {
             "config": "config/brain.yaml",
             "connectors": "connectors/manifest.yaml",

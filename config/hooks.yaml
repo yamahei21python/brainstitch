@@ -114,7 +114,7 @@ hooks:
       失敗時のみ wake・報告。差分なし・再試行待ちの失敗は無言。
     monitored_by_heartbeat: true
   - id: muse-brain-issue-watch
-    # 2026-12-20 に XMuse/OPPOMuse が 300→60秒へ短縮済み。こちらが正。
+    # 2026-12-20 に example-agent-b/example-agent-c が 300→60秒へ短縮済み。こちらが正。
     poll_sec: 60
     script: muse-brain-issue-watch.sh
     slot:

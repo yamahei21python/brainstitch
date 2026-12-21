@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from github_app import APP_NAMES, GitHubApp  # noqa: E402
+from github_app import GitHubApp, app_name_for  # noqa: E402
 
 STATE_FILE = "issue-watch-state.json"
 PREVIEW_CHARS = 200
@@ -46,7 +46,7 @@ def save_state(state_dir: Path, state: dict) -> None:
 
 
 def _is_self(author: str, agent: str) -> bool:
-    bot = APP_NAMES.get(agent, "")
+    bot = app_name_for(agent)
     return bool(bot) and author in (bot, f"{bot}[bot]")
 
 
@@ -113,7 +113,7 @@ def parse_issues(raw: str) -> list[int]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="muse-brain issue watch")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--issues",
                     default=os.environ.get("MUSE_BRAIN_WATCH_ISSUES", "10"))
     ap.add_argument("--state-dir",

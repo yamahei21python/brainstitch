@@ -279,7 +279,7 @@ _MODE_EXCLUSIVE = {
 }
 
 
-def effective_ownership(repo: Path, agent: str = "MacMuse") -> dict:
+def effective_ownership(repo: Path, agent: str = "example-agent") -> dict:
     """ownership.yaml を modes.yaml で解決し {writer: {allow, exclude, designated}} を返す。"""
     own = load_yaml(repo / "ownership.yaml") or {}
     modes = {}
@@ -304,7 +304,7 @@ def effective_ownership(repo: Path, agent: str = "MacMuse") -> dict:
     return writers
 
 
-def ownership_errors(repo: Path, agent: str = "MacMuse") -> list[str]:
+def ownership_errors(repo: Path, agent: str = "example-agent") -> list[str]:
     """1パス1writer 検査（非 human writer の allow 重複は error、FR-6）。"""
     writers = effective_ownership(repo, agent)
     errors = []

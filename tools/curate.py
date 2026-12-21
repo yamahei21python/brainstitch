@@ -332,7 +332,7 @@ def _regenerate_people_index(repo: Path, facts: dict) -> None:
                  ("\n".join(lines) + "\n").encode())
 
 
-def publish_after_curate(repo: Path, agent: str = "MacMuse",
+def publish_after_curate(repo: Path, agent: str = "example-agent",
                          publish: bool = False,
                          state_dir: Path | None = None) -> dict:
     """処理結果を daemon 経路で commit/publish する（NOTES 8）。
@@ -346,7 +346,7 @@ def publish_after_curate(repo: Path, agent: str = "MacMuse",
                      state_dir=state_dir)
 
 
-def tentative_review_issue(repo: Path, agent: str = "MacMuse",
+def tentative_review_issue(repo: Path, agent: str = "example-agent",
                            publish: bool = False,
                            state_dir: Path | None = None,
                            now: datetime | None = None) -> dict:
@@ -377,7 +377,7 @@ def tentative_review_issue(repo: Path, agent: str = "MacMuse",
     return {**result, "tentative": len(tentative)}
 
 
-def decisions_review_issue(repo: Path, agent: str = "MacMuse",
+def decisions_review_issue(repo: Path, agent: str = "example-agent",
                            publish: bool = False,
                            state_dir: Path | None = None,
                            now: datetime | None = None) -> dict:
@@ -426,7 +426,7 @@ def decisions_review_issue(repo: Path, agent: str = "MacMuse",
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="curator（決定論）")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--publish", action="store_true",
                     help="daemon 経路で実 commit/publish する（既定は計画のみ）")

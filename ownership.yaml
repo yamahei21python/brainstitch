@@ -56,10 +56,10 @@ writers:
       - "agents/{agent}/alignment/SYNTHESIS.md"
       - "agents/{agent}/alignment/SUMMARY.source.md"
   shopping-job:
-    designated: MacMuse
+    designated: example-agent
     allow: ["memory/entities/preferences/shopping/**"]
   travel-job:
-    designated: MacMuse
+    designated: example-agent
     allow: ["memory/entities/preferences/travel/**"]
   skill-improvement-job:
     designated: TBD

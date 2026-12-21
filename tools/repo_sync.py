@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import lane_for_paths, new_ulid  # noqa: E402
 from gate import evaluate_merge, load_human_login  # noqa: E402
-from github_app import APP_NAMES, GitHubApp  # noqa: E402
+from github_app import GitHubApp, app_name_for  # noqa: E402
 
 __all__ = ["lane_for_paths", "branch_name", "squash_message", "publish",
            "merge_review_pr", "reconcile", "is_merged",
@@ -62,7 +62,7 @@ def ensure_git_identity(repo: Path, agent: str) -> dict:
     curator clone 等 identity 無し環境で commit が落ちるのを防ぐ。
     既に設定済み（global 含む）なら触らない。
     """
-    bot = APP_NAMES.get(agent, f"muse-brain-bot-{agent.lower()}")
+    bot = app_name_for(agent)
     wanted = {"user.name": f"{bot}[bot]",
               "user.email": f"{bot}[bot]@users.noreply.github.com"}
     set_keys = []

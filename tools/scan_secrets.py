@@ -92,24 +92,10 @@ def redact(text: str, rules) -> str:
 # Phase 1 取込時に目視確認済みの誤検知（env変数名・redactionテストfixture・URLパス）。
 # 実値ではないことを確認したものだけを正確なメッセージ単位で除外する。
 KNOWN_FALSE_POSITIVES = {
-    "high-entropy string in agents/MacMuse/memory/people/ajipondu.md: /workspace/a…",
-    "high-entropy string in agents/MacMuse/memory/people/soyaakinohara.md: co/soyaakino…",
     "high-entropy string in skills/imozuru/scripts/dashboard.py: com/forms/d/…",
     "secret[password_assign] in skills/muse-xkit/scripts/xkit.py",
     "secret[password_assign] in skills/muse-xkit/tests/test_keenable_leg.py",
     "secret[password_assign] in skills/muse-xkit/tests/test_read_output.py",
-    # 2026-12-20 import整理時確認: topics内のローカルパス文字列
-    # （~/workspace/... 等）。実値でないことを目視確認済み。
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-13.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-14.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-15.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-16.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-17.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-18.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-18.md: /workspace/e…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-19.md: /workspace/t…",
-    "high-entropy string in agents/MacMuse/memory/topics/memory-tidy-2026-12-19.md: /workspace/e…",
-    "high-entropy string in memory/topics/projects/drawing-notebook.md: /workspace/p…",
     # 2026-12-20 tools-dist取込時確認: last30days配布物の変数代入・env名・
     # アルファベット定数・URLパス。実値でないことを目視確認済み。
     "high-entropy string in tools-dist/last30days/references/comparison.md: LAST30DAYS_M…",

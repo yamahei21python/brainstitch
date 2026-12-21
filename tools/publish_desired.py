@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""desired state を生成し、ローカル desired/ と Cloudflare KV へ配布する。
+
+決定論・冪等。既定はローカルファイル書き出しのみ、--kv で wrangler 経由
+KV（key: desired:<agent>）へも投入する。秘密は扱わない（desired は hash 一覧）。
+
+使い方:
+  python3 tools/publish_desired.py --repo . --all
+  python3 tools/publish_desired.py --repo . --all --kv \
+      --wrangler-config /path/to/wrangler.toml
+  python3 tools/publish_desired.py --repo . --agent example-agent --dry-run
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from brain_common import atomic_write  # noqa: E402
+import desired_state  # noqa: E402
+
+DEFAULT_OUT_DIR = "desired"
+
+
+def discover_agents(repo: Path) -> list[str]:
+    base = Path(repo) / "agents"
+    if not base.is_dir():
+        return []
+    return sorted(
+        p.name for p in base.iterdir()
+        if p.is_dir() and not p.name.startswith(".")
+        and desired_state.AGENT_RE.match(p.name))
+
+
+def _kv_put(agent: str, text: str, wrangler_config: Path,
+            binding: str, timeout: int = 120) -> None:
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".json", delete=False, encoding="utf-8") as fh:
+            fh.write(text)
+            tmp = Path(fh.name)
+        cmd = [
+            "wrangler", "kv", "key", "put", f"desired:{agent}",
+            "--path", str(tmp), "--binding", binding, "--remote",
+            "-c", str(wrangler_config),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout, cwd=Path(wrangler_config).parent)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()[-300:]
+            raise RuntimeError(f"wrangler kv put failed ({agent}): {detail}")
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
+            kv: bool = False, wrangler_config: Path | None = None,
+            dry_run: bool = False, render: bool = True,
+            kv_binding: str = "DESIRED_KV") -> dict:
+    repo = Path(repo)
+    if not agents:
+        return {"agents": [], "note": "no agents under agents/"}
+    if kv and not dry_run and wrangler_config is None:
+        raise ValueError("--kv requires --wrangler-config (real put)")
+    results = []
+    for agent in agents:
+        state = desired_state.build_desired_state(
+            repo, agent, render_build=render)
+        text = json.dumps(state, ensure_ascii=False, indent=1) + "\n"
+        actions = []
+        if out_dir is not None:
+            path = Path(out_dir) / f"{agent}.json"
+            if dry_run:
+                actions.append({"action": "local", "path": str(path),
+                                "dry_run": True})
+            else:
+                atomic_write(path, text.encode())
+                actions.append({"action": "local", "path": str(path)})
+        if kv:
+            if dry_run or wrangler_config is None:
+                actions.append({"action": "kv", "key": f"desired:{agent}",
+                                "dry_run": dry_run})
+            else:
+                _kv_put(agent, text, wrangler_config, kv_binding)
+                actions.append({"action": "kv", "key": f"desired:{agent}"})
+        results.append({
+            "agent": agent, "commit": state["commit"],
+            "dirty": state["dirty"], "hooks": len(state["hooks"]),
+            "scripts": len(state["scripts"]),
+            "core_files": len(state["core_files"]), "actions": actions,
+        })
+    return {"agents": results}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="desired state 生成・KV 配布")
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--agent", action="append", default=[],
+                    help="対象 agent（複数可）")
+    ap.add_argument("--all", action="store_true",
+                    help="repo/agents/* をすべて対象にする")
+    ap.add_argument("--out-dir", default=None,
+                    help=f"ローカル出力先（既定: <repo>/{DEFAULT_OUT_DIR}）")
+    ap.add_argument("--no-local", action="store_true",
+                    help="ローカルファイルへ書かない")
+    ap.add_argument("--kv", action="store_true",
+                    help="Cloudflare KV へ wrangler で投入する")
+    ap.add_argument("--wrangler-config", default=None,
+                    help="実 ID 入り wrangler.toml（repo 外・commit しない）")
+    ap.add_argument("--kv-binding", default="DESIRED_KV")
+    ap.add_argument("--no-render", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args(argv)
+
+    repo = Path(args.repo)
+    agents = list(args.agent)
+    if args.all:
+        agents += discover_agents(repo)
+    agents = sorted(dict.fromkeys(agents))
+    out_dir = None if args.no_local else Path(
+        args.out_dir if args.out_dir is not None else repo / DEFAULT_OUT_DIR)
+    config = Path(args.wrangler_config) if args.wrangler_config else None
+    try:
+        result = publish(repo, agents, out_dir=out_dir, kv=args.kv,
+                         wrangler_config=config, dry_run=args.dry_run,
+                         render=not args.no_render, kv_binding=args.kv_binding)
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False),
+              file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

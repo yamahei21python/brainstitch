@@ -59,7 +59,7 @@ python3 ~/workspace/custom-connectors/custom.tailscale-admin/bin/tailscale_api.p
 python3 ~/workspace/custom-connectors/custom.tailscale-admin/bin/tailscale_api.py POST /api/v2/tailnet/-/acl/validate /tmp/acl-new.json
 ```
 
-- Apply the policy by posting the full file. This replaces the whole policy, so start from the current file and change only what is needed. Verified on 2026-12-19 by adding the Raspberry Pi address to the macmuse grant, after which SSH from the VM to the Pi worked.
+- Apply the policy by posting the full file. This replaces the whole policy, so start from the current file and change only what is needed. Verified on 2026-12-19 by adding the Raspberry Pi address to the example-agent grant, after which SSH from the VM to the Pi worked.
 
 ```text
 python3 ~/workspace/custom-connectors/custom.tailscale-admin/bin/tailscale_api.py POST /api/v2/tailnet/-/acl /tmp/acl-new.json

@@ -1,0 +1,4 @@
+# muse-brain thin client の定期実行例（crontab -e で使う）。
+# 実パス・agent 名は自分の instance に置き換える。secret は repo に書かない。
+# client.py は agent.env（mode 600、repo 外）から設定を読む。
+*/15 * * * * /usr/bin/python3 /path/to/instance/tools/client.py report >> /path/to/logs/muse-brain-client.log 2>&1

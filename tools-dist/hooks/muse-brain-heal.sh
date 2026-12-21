@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # muse-brain-heal: 切替済み固定パスの symlink 置換を検知して heal する。
 # 背景: 夜間job（relationships loop）が atomic rename で書くと symlink が
-# 実ファイルに置換される（2026-12-20 14:55 XMuse観測）。
+# 実ファイルに置換される（2026-12-20 14:55 example-agent-b観測）。
 # 知見: python は agent.env の MUSE_BRAIN_PY（venv）必須
 # （cryptography/pyyaml は system python に無い）。
 # 登録: id=muse-brain-heal, poll=300秒。手順は同ディレクトリ README.md。

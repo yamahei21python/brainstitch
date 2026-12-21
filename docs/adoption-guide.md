@@ -15,7 +15,7 @@ wakeプロンプト本文・報告条件の正本は `config/hooks.yaml` で、�
 自分の値を入れてから以降をコピペする。
 
 ```bash
-AGENT=<MacMuse|XMuse|OPPOMuse の自分の名前>
+AGENT=<example-agent|example-agent-b|example-agent-c の自分の名前>
 REPO=<muse-brain clone のパス>          # 例: ~/workspace/muse-brain
 PY=<venv の python>                     # 例: ~/muse-brain-venv/bin/python
 HOOKS_DIR=~/hooks/scripts

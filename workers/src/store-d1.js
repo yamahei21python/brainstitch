@@ -14,6 +14,38 @@ export function createD1Store(env) {
       return row?.agent ?? null;
     },
 
+    async listAgents() {
+      const { results } = await db
+        .prepare("SELECT agent, created_at, disabled FROM agents ORDER BY agent")
+        .all();
+      return results.map((r) => ({
+        agent: r.agent,
+        created_at: r.created_at,
+        disabled: Boolean(r.disabled),
+      }));
+    },
+
+    async upsertAgent(agent, tokenSha256, createdAt) {
+      await db
+        .prepare(
+          `INSERT INTO agents (agent, token_sha256, created_at, disabled)
+             VALUES (?, ?, ?, 0)
+           ON CONFLICT(agent) DO UPDATE SET
+             token_sha256 = excluded.token_sha256,
+             disabled = 0`,
+        )
+        .bind(agent, tokenSha256, createdAt)
+        .run();
+    },
+
+    async disableAgent(agent) {
+      const result = await db
+        .prepare("UPDATE agents SET disabled = 1 WHERE agent = ?")
+        .bind(agent)
+        .run();
+      return (result.meta?.changes ?? 0) > 0;
+    },
+
     async getDesired(agent) {
       if (!kv) return null;
       const text = await kv.get(`desired:${agent}`);

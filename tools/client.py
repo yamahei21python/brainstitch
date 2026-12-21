@@ -184,23 +184,33 @@ def validate_desired(desired: object) -> dict:
     for key in ("hooks", "core_files", "scripts"):
         if not isinstance(desired.get(key), list):
             raise ClientError(f"desired.{key} must be a list")
+    for key, id_field in (("hooks", "id"), ("core_files", "key"),
+                          ("scripts", "path")):
+        seen: set = set()
+        for item in desired[key]:
+            if not isinstance(item, dict):
+                raise ClientError(f"desired.{key}[] must be an object")
+            ident = item.get(id_field)
+            if not isinstance(ident, str) or not ident:
+                raise ClientError(f"desired.{key}[].{id_field} missing")
+            if ident in seen:
+                raise ClientError(
+                    f"desired.{key} duplicate {id_field}: {ident}")
+            seen.add(ident)
     for hook in desired["hooks"]:
-        if not isinstance(hook.get("id"), str) or not hook["id"]:
-            raise ClientError("desired.hooks[].id missing")
         if not isinstance(hook.get("poll_sec"), int) or hook["poll_sec"] <= 0:
             raise ClientError(f"desired.hooks[{hook.get('id')}].poll_sec invalid")
         if not _is_sha256(hook.get("script_sha256")):
             raise ClientError(f"desired.hooks[{hook['id']}].script_sha256 invalid")
     for core in desired["core_files"]:
-        if not isinstance(core.get("key"), str) or not core["key"]:
-            raise ClientError("desired.core_files[].key missing")
         if not _is_sha256(core.get("sha256")):
             raise ClientError(f"desired.core_files[{core['key']}].sha256 invalid")
         if core.get("method") not in ("symlink", "copy", "hot"):
             raise ClientError(f"desired.core_files[{core['key']}].method invalid")
+        source = core.get("source")
+        if source is not None and (not isinstance(source, str) or not source):
+            raise ClientError(f"desired.core_files[{core['key']}].source invalid")
     for script in desired["scripts"]:
-        if not isinstance(script.get("path"), str) or not script["path"]:
-            raise ClientError("desired.scripts[].path missing")
         if not _is_sha256(script.get("sha256")):
             raise ClientError(f"desired.scripts[{script['path']}].sha256 invalid")
     return desired
@@ -216,9 +226,26 @@ def _http_json(method: str, url: str, token: str, timeout: float,
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = resp.read()
-    parsed = json.loads(body.decode("utf-8")) if body else {}
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        try:
+            exc.close()
+        except Exception:
+            pass
+        raise ClientError(
+            f"{method} {urllib.parse.urlsplit(url).path}: HTTP {code}") \
+            from exc
+    except urllib.error.URLError as exc:
+        raise ClientError(
+            f"{method} {urllib.parse.urlsplit(url).path}: "
+            f"network error ({exc.reason})") from exc
+    try:
+        parsed = json.loads(body.decode("utf-8")) if body else {}
+    except ValueError as exc:
+        raise ClientError(f"{method} {url}: response is not JSON") from exc
     if not isinstance(parsed, dict):
         raise ClientError(f"{method} {url}: response is not a JSON object")
     return parsed
@@ -550,26 +577,74 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
     for core in desired["core_files"]:
         if ("core_file", core["key"]) not in drift_keys:
             continue
-        if core["method"] != "symlink":
-            continue  # copy/hot の上書きは安全修復の対象外
-        source = _safe_join(cfg.repo, core["key"])
         destination = _safe_join(cfg.home, core["key"])
-        if source is None or destination is None or not source.exists():
-            actions.append(RepairAction("relink_core_file", core["key"],
+        source_rel = core.get("source") or core["key"]
+        source = _safe_join(cfg.repo, source_rel)
+        if destination is None or source is None:
+            actions.append(RepairAction(f"relink_core_file", core["key"],
                                         str(source), str(destination), False,
-                                        "配置元が存在しない"))
-        elif destination.exists() and not destination.is_symlink():
-            actions.append(RepairAction("relink_core_file", core["key"],
-                                        str(source), str(destination), False,
-                                        "通常ファイルが存在する（上書きしない）"))
-        elif sha256_file(source) != core["sha256"]:
-            actions.append(RepairAction("relink_core_file", core["key"],
-                                        str(source), str(destination), False,
-                                        "配置元 hash が desired と不一致（repo 未更新）"))
-        else:
-            actions.append(RepairAction("relink_core_file", core["key"],
-                                        str(source), str(destination), True))
+                                        "unsafe path"))
+            continue
+        if core["method"] == "symlink":
+            if not source.exists():
+                actions.append(RepairAction(
+                    "relink_core_file", core["key"], str(source),
+                    str(destination), False, "配置元が存在しない"))
+            elif destination.exists() and not destination.is_symlink():
+                actions.append(RepairAction(
+                    "relink_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "通常ファイルが存在する（上書きしない）"))
+            elif sha256_file(source) != core["sha256"]:
+                actions.append(RepairAction(
+                    "relink_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "配置元 hash が desired と不一致（repo 未更新）"))
+            else:
+                actions.append(RepairAction(
+                    "relink_core_file", core["key"], str(source),
+                    str(destination), True))
+        elif core["method"] == "copy":
+            # content-sync 相当: 生成元 hash が desired と一致する場合のみ
+            # in-place 上書きする（runtime が rename を禁止するため rename しない）。
+            if not source.exists():
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False, "生成元が存在しない"))
+            elif sha256_file(source) != core["sha256"]:
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "配置元 hash が desired と不一致（repo 未更新）"))
+            elif destination.is_symlink():
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "配置先が symlink（symlink 方式の担当）"))
+            elif destination.exists() and destination.is_dir():
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False, "配置先がディレクトリ"))
+            elif source.resolve() == destination.resolve():
+                continue
+            else:
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), True,
+                    "content-sync 上書き（事前に desired hash と照合済み）"))
+        # hot の自動上書きは対象外
     return actions
+
+
+def _overwrite_inplace(source: Path, destination: Path) -> None:
+    """content-sync 相当の in-place 上書き（rename を使わない）。"""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("wb") as fh:
+        fh.write(source.read_bytes())
+    try:
+        shutil.copymode(source, destination)
+    except OSError:
+        pass
 
 
 def _install_file(source: Path, destination: Path) -> None:
@@ -598,6 +673,8 @@ def apply_repairs(actions: list[RepairAction]) -> list[dict]:
             if destination.is_symlink():
                 destination.unlink()
             destination.symlink_to(source)
+        elif action.kind == "sync_core_file":
+            _overwrite_inplace(source, destination)
         else:
             _install_file(source, destination)
         results.append({**action.to_dict(), "applied": True})

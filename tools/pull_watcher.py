@@ -13,7 +13,7 @@ from link import heal, render  # noqa: E402
 from repo_sync import reconcile  # noqa: E402
 
 
-def run_once(repo: Path, home: Path, agent: str = "MacMuse",
+def run_once(repo: Path, home: Path, agent: str = "example-agent",
              dry_run: bool = False, state_dir: Path | None = None) -> dict:
     state_dir = state_dir or default_state_dir()
     with repo_lock(state_dir / "muse-repo.lock") as locked:
@@ -29,7 +29,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="pull watcher")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--home", default=str(Path.home()))
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--watch", action="store_true")
     ap.add_argument("--interval", type=int, default=300)

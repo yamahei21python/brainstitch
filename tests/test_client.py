@@ -147,6 +147,36 @@ class TestRepair(unittest.TestCase):
             client.apply_repairs(actions)
             self.assertEqual((fx.home / "AGENTS.md").read_text(), "# local edits\n")
 
+    def test_copy_core_file_content_sync_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(Path(tmp))
+            src_dir = fx.repo / "agents" / "TestMuse"
+            src_dir.mkdir(parents=True)
+            (src_dir / "SOUL.md").write_text("# soul v1\n")
+            (fx.home / "SOUL.md").write_text("# soul v1\n")
+            fx.desired["core_files"].append({
+                "key": "SOUL.md", "sha256": sha("# soul v1\n"),
+                "method": "copy", "source": "agents/TestMuse/SOUL.md",
+            })
+            (fx.repo / "desired" / "TestMuse.json").write_text(
+                json.dumps(fx.desired))
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(drifts, [])
+            (fx.home / "SOUL.md").write_text("# tampered\n")
+            desired, _, drifts = client.run_check(fx.cfg)
+            self.assertEqual(
+                [(d["kind"], d["target"], d["reason"]) for d in drifts],
+                [("core_file", "SOUL.md", "hash_mismatch")])
+            actions = client.plan_repairs(fx.cfg, desired, drifts)
+            sync = [a for a in actions if a.kind == "sync_core_file"]
+            self.assertEqual(len(sync), 1)
+            self.assertTrue(sync[0].applicable)
+            client.apply_repairs(actions)
+            self.assertEqual((fx.home / "SOUL.md").read_text(), "# soul v1\n")
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(drifts, [])
+            self.assertEqual(status["conformance"], "ok")
+
     def test_repair_refuses_when_source_hash_differs_from_desired(self):
         """repo 側が desired と不一致（未更新）なら配置しない。"""
         with tempfile.TemporaryDirectory() as tmp:
@@ -206,6 +236,14 @@ class TestConfigAndStatus(unittest.TestCase):
                 "hooks": [], "core_files": [],
                 "scripts": [{"path": "a.sh", "sha256": "not-hex"}],
             })
+        dup = {
+            "schema": 1, "commit": "x", "agent": "A",
+            "hooks": [], "core_files": [],
+            "scripts": [{"path": "a.sh", "sha256": sha("x")},
+                        {"path": "a.sh", "sha256": sha("x")}],
+        }
+        with self.assertRaises(client.ClientError):
+            client.validate_desired(dup)
 
     def test_hook_registry_poll_mismatch_and_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,59 @@
+name: drift-watch
+# agent の最新 status（drift / unknown / status 沈黙）を定期確認する。
+# secrets MUSE_BRAIN_ADMIN_TOKEN と vars MUSE_BRAIN_API_BASE が未設定なら skip。
+on:
+  schedule:
+    - cron: "37 */2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: drift-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MUSE_BRAIN_API_BASE: ${{ vars.MUSE_BRAIN_API_BASE }}
+      MUSE_BRAIN_ADMIN_TOKEN: ${{ secrets.MUSE_BRAIN_ADMIN_TOKEN }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: install deps
+        run: python3 -m pip install --quiet -r requirements.txt
+      - name: check summary
+        id: check
+        continue-on-error: true
+        run: |
+          if [ -z "${MUSE_BRAIN_ADMIN_TOKEN:-}" ] || [ -z "${MUSE_BRAIN_API_BASE:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "drift-watch: not configured, skipping"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          umask 077
+          printf '%s' "$MUSE_BRAIN_ADMIN_TOKEN" > "$RUNNER_TEMP/admin.token"
+          set +e
+          python3 tools/worker_admin.py --api-base "$MUSE_BRAIN_API_BASE" \
+            --token-file "$RUNNER_TEMP/admin.token" summary --stale-sec 3600 \
+            --fail-on-problems > "$RUNNER_TEMP/summary.json"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/summary.json"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: create issue on problems
+        if: steps.check.outputs.configured == 'true' && steps.check.outputs.rc != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh issue list --search "drift-watch in:title" --state open --json number --jq length)
+          if [ "$existing" = "0" ]; then
+            gh issue create --title "drift-watch: agent の乖離/沈黙" \
+              --body "$(cat "$RUNNER_TEMP/summary.json")"
+          fi
+          exit 1

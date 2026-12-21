@@ -46,6 +46,7 @@ ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("workers/**", "Workers 同期 API"),
     ("tests/**", "テスト一式"),
     (".github/workflows/*.yml", "GitHub Actions 定義"),
+    (".github/dependabot.yml", "依存更新設定"),
     ("requirements.txt", "依存一覧"),
     ("ownership.yaml", "所有権定義"),
     ("config/hooks.yaml", "hook 定義 SSOT"),
@@ -66,6 +67,8 @@ ALLOWLIST: tuple[tuple[str, str], ...] = (
 EXCLUDES: tuple[tuple[str, str], ...] = (
     ("tools/import_phase1.py", "実名・実アドレスを含む一回限りの取込スクリプト"),
     ("docs/INTEGRATION-2026-12-20.md", "instance 固有の統合記録で実名を含む"),
+    ("docs/COMPOSITION.md", "instance 固有の構成比較で実測値・実名を含む"),
+    ("docs/IMPORT-CLEANUP-2026-12-20.md", "instance 固有の取込記録で実パスを含む"),
     ("tools-dist/last30days/**", "skills/last30days と重複のため除外"),
     ("**/__pycache__/**", "生成物"),
     ("*.pyc", "生成物"),

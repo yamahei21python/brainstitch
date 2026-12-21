@@ -1,4 +1,4 @@
-# LOCAL_NOTES — last30days (MacMuse)
+# LOCAL_NOTES — last30days (example-agent)
 
 - Upstream: mvanhorn/last30days-skill v5.1.0, commit 827d1080b3dfde26158dc8705176d3dfbef8061c (2026-12-19), MIT.
   Source checkout: ~/workspace/last30days-src (shallow). Installed copy here excludes assets/.

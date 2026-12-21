@@ -8,7 +8,9 @@ import { createHash } from "node:crypto";
 import { createHandler } from "../src/router.js";
 import { createMemoryStore } from "../src/store-memory.js";
 import { sha256Hex, timingSafeEqualHex } from "../src/auth.js";
-import { checkConformance, validateStatusPayload } from "../src/validate.js";
+import {
+  checkConformance, validateDesired, validateStatusPayload,
+} from "../src/validate.js";
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -246,4 +248,101 @@ test("MCP: initialize, tools/list, tools/call", async () => {
   assert.equal(notification.status, 202);
   const unknown = await (await rpc({ jsonrpc: "2.0", id: 8, method: "nope" })).json();
   assert.equal(unknown.error.code, -32601);
+});
+
+test("validateDesired rejects duplicate keys and bad shapes", () => {
+  const base = () => JSON.parse(JSON.stringify(DESIRED));
+  const dupScripts = base();
+  dupScripts.scripts.push({ ...dupScripts.scripts[0] });
+  assert.match(validateDesired(dupScripts), /duplicate path/);
+
+  const dupCore = base();
+  dupCore.core_files.push({ ...dupCore.core_files[0] });
+  assert.match(validateDesired(dupCore), /duplicate key/);
+
+  const dupHooks = base();
+  dupHooks.hooks.push({ ...dupHooks.hooks[0] });
+  assert.match(validateDesired(dupHooks), /duplicate id/);
+
+  const badMethod = base();
+  badMethod.core_files[0].method = "rename";
+  assert.match(validateDesired(badMethod), /method invalid/);
+
+  const ok = base();
+  ok.core_files[0].source = "agents/TestMuse/AGENTS.md";
+  assert.equal(validateDesired(ok), null);
+});
+
+test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async () => {
+  const { handler, store } = await setup();
+
+  // 非 admin は 403、未認証は 401
+  assert.equal(
+    (await handler(req("/v1/admin/agents", { token: "agent-token" }))).status, 403);
+  assert.equal((await handler(req("/v1/admin/agents"))).status, 401);
+
+  // issue: 平文トークンは応答で1回だけ、保存は hash
+  const issued = await handler(req("/v1/admin/agents", {
+    method: "POST", token: "admin-token", body: { agent: "NewMuse" },
+  }));
+  assert.equal(issued.status, 201);
+  const issuedBody = await issued.json();
+  assert.equal(issuedBody.agent, "NewMuse");
+  assert.ok(typeof issuedBody.token === "string" && issuedBody.token.length > 20);
+  assert.equal(await store.findAgentByTokenHash(sha(issuedBody.token)), "NewMuse");
+
+  // 発行トークンで自 agent の status 履歴を読める（空）
+  const own = await handler(req("/v1/status?agent=NewMuse", {
+    token: issuedBody.token,
+  }));
+  assert.equal(own.status, 200);
+  assert.deepEqual((await own.json()).statuses, []);
+
+  // list: hash も token も返さない
+  const list = await handler(req("/v1/admin/agents", { token: "admin-token" }));
+  assert.equal(list.status, 200);
+  const listed = await list.json();
+  assert.ok(listed.agents.some((a) => a.agent === "NewMuse" && a.disabled === false));
+  assert.ok(!JSON.stringify(listed).includes(issuedBody.token));
+  assert.ok(!JSON.stringify(listed).includes(sha(issuedBody.token)));
+
+  // summary: status 報告後に conformance と drift_count が集計される
+  const post = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(post.status, 201);
+  const summary = await handler(req("/v1/admin/summary", { token: "admin-token" }));
+  assert.equal(summary.status, 200);
+  const rows = (await summary.json()).agents;
+  const testMuse = rows.find((r) => r.agent === "TestMuse");
+  assert.equal(testMuse.conformance, "ok");
+  assert.equal(testMuse.drift_count, 0);
+  const newMuse = rows.find((r) => r.agent === "NewMuse");
+  assert.equal(newMuse.conformance, "unknown");
+
+  // rotate: 旧トークンは無効、新トークンは有効
+  const rotated = await handler(req("/v1/admin/agents", {
+    method: "POST", token: "admin-token", body: { agent: "NewMuse" },
+  }));
+  const rotatedBody = await rotated.json();
+  assert.notEqual(rotatedBody.token, issuedBody.token);
+  assert.equal(
+    (await handler(req("/v1/gone", { token: issuedBody.token }))).status, 404);
+  // 旧トークンで status を読むと 401
+  assert.equal(
+    (await handler(req("/v1/status?agent=NewMuse", { token: issuedBody.token }))).status,
+    401);
+
+  // revoke: 無効化後は 401、404 on unknown
+  const revoked = await handler(req("/v1/admin/agents?agent=NewMuse", {
+    method: "DELETE", token: "admin-token",
+  }));
+  assert.equal(revoked.status, 200);
+  assert.equal(
+    (await handler(req("/v1/status?agent=NewMuse", { token: rotatedBody.token }))).status,
+    401);
+  const missing = await handler(req("/v1/admin/agents?agent=NoSuch", {
+    method: "DELETE", token: "admin-token",
+  }));
+  assert.equal(missing.status, 404);
 });

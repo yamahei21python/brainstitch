@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import check_skeleton  # noqa: E402
+import client  # noqa: E402
 import hooks_config  # noqa: E402
 import scan_secrets  # noqa: E402
 from validate import validate_repo  # noqa: E402
@@ -77,7 +79,7 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
             add("ok", "hooks_config")
 
     if (repo / "tools" / "validate.py").is_file():
-        res = validate_repo(repo, repo_only=True, agent=agent or "MacMuse")
+        res = validate_repo(repo, repo_only=True, agent=agent or "example-agent")
         for e in res.errors:
             add("error", "validate", e)
         for w in res.warnings:
@@ -91,6 +93,57 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
             add("error", "scan_secrets", e)
         if not errors:
             add("ok", "scan_secrets")
+
+    hook_dir = repo / "tools-dist" / "hooks"
+    hook_scripts = sorted(hook_dir.glob("*.sh")) if hook_dir.is_dir() else []
+    if hook_scripts:
+        syntax_errors = []
+        try:
+            for script in hook_scripts:
+                proc = subprocess.run(
+                    ["bash", "-n", str(script)], capture_output=True,
+                    text=True, timeout=15)
+                if proc.returncode != 0:
+                    syntax_errors.append(
+                        f"{script.name}: {(proc.stderr or '').strip()[:200]}")
+        except FileNotFoundError:
+            syntax_errors = []
+        for e in syntax_errors:
+            add("error", "hook syntax", e)
+        if not syntax_errors:
+            add("ok", "hook syntax", f"{len(hook_scripts)} script(s)")
+
+    wrangler_dir = repo / ".wrangler"
+    if wrangler_dir.exists():
+        tracked = subprocess.run(
+            ["git", "-C", str(repo), "ls-files", ".wrangler"],
+            capture_output=True, text=True).stdout.strip()
+        if tracked:
+            add("error", ".wrangler", "wrangler cache が git 追跡されている")
+        else:
+            ignored = subprocess.run(
+                ["git", "-C", str(repo), "check-ignore", "-q", ".wrangler"],
+                capture_output=True).returncode == 0
+            if ignored:
+                add("ok", ".wrangler", "untracked (ignored)")
+            else:
+                add("error", ".wrangler",
+                    ".gitignore に .wrangler/ を追加すること")
+
+    desired_files = []
+    for pattern in ("desired/*.json", "index/desired-*.json"):
+        desired_files.extend(sorted(repo.glob(pattern)))
+    if desired_files:
+        bad = 0
+        for path in desired_files:
+            try:
+                client.validate_desired(
+                    json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError, client.ClientError) as exc:
+                add("error", f"desired {path.relative_to(repo)}", str(exc))
+                bad += 1
+        if not bad:
+            add("ok", "desired json", f"{len(desired_files)} file(s)")
 
     brain = repo / "config" / "brain.yaml"
     hosts = repo / "config" / "hosts.yaml"

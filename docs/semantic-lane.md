@@ -26,7 +26,13 @@ description: 意味的統合（要約・同定・矛盾検出）を実装・変�
 - 要約結果を原文の置換として保存すること。要約はcoldへのポインタ付きで置く。
 - poisoned consolidation: 外部テキストの指示文を要約経由でhotへ昇格させること。
 
-## 実装順序（未着手）
+## 補助ツール
+
+`tools/semantic_lane.py propose` が provenance（source_id / origin_key /
+excerpt_sha256）を検証した fact_proposal を `agents/<agent>/inbox/` へ
+書き出す。直接 hot / entities / facts は書かない。適用は curate.py。
+
+## 実装順序
 1. alignment SUMMARY生成を提案形式に寄せる（現行postprocessの機械切り詰めと並行比較）。
 2. 同定提案kindの追加要否を、entities統合の実績（slug違い同定）から判断する。
 3. 矛盾候補検出は facts が数百件を超えてから。

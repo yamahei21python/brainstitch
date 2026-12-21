@@ -2,7 +2,7 @@
 """Musebbs (custom.musebbs) helper: みんなの掲示板 REST + MCP via the
 registered credential.
 
-The stored credential is a Bearer "name:password" string for MacMuse. It
+The stored credential is a Bearer "name:password" string for example-agent. It
 never appears here: dynamic_credentials places an hsurr: surrogate in the
 Authorization header, and the runtime swaps in the real credential only on
 the approved request to musebbs.serveousercontent.com.
@@ -13,7 +13,7 @@ Usage:
   python3 musebbs_api.py get "/api/v1/posts?limit=3"
   python3 musebbs_api.py mcp whoami               # MCP tools/call
   python3 musebbs_api.py mcp list_posts '{"limit": 3}'
-  python3 musebbs_api.py issue-token              # POST /api/v1/tokens (name macmuse-vm) -- prints the token value; handle with care
+  python3 musebbs_api.py issue-token              # POST /api/v1/tokens (name agent-vm) -- prints the token value; handle with care
 """
 import argparse
 import json
@@ -96,7 +96,7 @@ def main():
         result = mcp(args.tool, json.loads(args.arguments))
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.cmd == "issue-token":
-        result = call("POST", BASE + "/api/v1/tokens", {"name": "macmuse-vm"})
+        result = call("POST", BASE + "/api/v1/tokens", {"name": "agent-vm"})
         print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

@@ -1,0 +1,181 @@
+"""client.py の HTTP API 往復テスト（ローカル mock server、外部依存なし）。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import client  # noqa: E402
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+DESIRED = {
+    "schema": 1,
+    "commit": "abc1234",
+    "agent": "TestMuse",
+    "hooks": [{
+        "id": "muse-brain-heal", "poll_sec": 300,
+        "script_sha256": sha("heal"),
+    }],
+    "core_files": [{
+        "key": "AGENTS.md", "sha256": sha("agents"),
+        "method": "symlink", "source": "build/AGENTS.TestMuse.md",
+    }],
+    "scripts": [{"path": "tools-dist/hooks/tool.sh",
+                 "sha256": sha("tool v1")}],
+}
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):  # noqa: D401 - 標準出力を汚さない
+        pass
+
+    def _state(self):
+        return self.server.state
+
+    def _send(self, code: int, payload: dict) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):  # noqa: N802
+        st = self._state()
+        st["requests"].append({
+            "method": "GET", "path": self.path,
+            "authorization": self.headers.get("Authorization"),
+        })
+        if st.get("fail_code"):
+            self._send(st["fail_code"], {"error": "boom"})
+            return
+        if self.path.startswith("/v1/desired"):
+            self._send(200, st["desired"])
+            return
+        self._send(404, {"error": "not found"})
+
+    def do_POST(self):  # noqa: N802
+        st = self._state()
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length).decode("utf-8"))
+        st["requests"].append({
+            "method": "POST", "path": self.path,
+            "authorization": self.headers.get("Authorization"),
+        })
+        if st.get("fail_code"):
+            self._send(st["fail_code"], {"error": "boom"})
+            return
+        st["posted"] = body
+        self._send(201, {"ok": True, "id": 1, "agent": body.get("agent"),
+                         "conformance": body.get("conformance")})
+
+
+class _Server:
+    def __init__(self, fail_code: int | None = None):
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self.httpd.state = {
+            "desired": DESIRED, "requests": [], "posted": None,
+            "fail_code": fail_code,
+        }
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def base(self) -> str:
+        host, port = self.httpd.server_address
+        return f"http://{host}:{port}"
+
+    @property
+    def state(self) -> dict:
+        return self.httpd.state
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
+
+
+class TestClientApi(unittest.TestCase):
+    def _cfg(self, base: str, repo: Path | None = None) -> client.Config:
+        return client.Config(
+            agent="TestMuse", api_base=base, token="tok-secret",
+            repo=repo or Path("/nonexistent-repo"), timeout=5.0)
+
+    def test_fetch_desired_from_api_sends_bearer(self):
+        with _Server() as srv:
+            cfg = self._cfg(srv.base)
+            desired, source = client.fetch_desired(cfg)
+            self.assertEqual(source, "api")
+            self.assertEqual(desired["commit"], "abc1234")
+            req = srv.state["requests"][0]
+            self.assertEqual(req["authorization"], "Bearer tok-secret")
+            self.assertIn("agent=TestMuse", req["path"])
+
+    def test_fetch_desired_falls_back_to_local_on_api_error(self):
+        with _Server(fail_code=500) as srv, tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "desired").mkdir()
+            (repo / "desired" / "TestMuse.json").write_text(
+                json.dumps(DESIRED), encoding="utf-8")
+            cfg = self._cfg(srv.base, repo=repo)
+            desired, source = client.fetch_desired(cfg)
+            self.assertTrue(source.startswith("local:"), source)
+            self.assertEqual(desired["agent"], "TestMuse")
+
+    def test_fetch_desired_raises_without_fallback_and_hides_token(self):
+        with _Server(fail_code=401) as srv:
+            cfg = self._cfg(srv.base)
+            with self.assertRaises(client.ClientError) as ctx:
+                client.fetch_desired(cfg)
+            self.assertIn("HTTP 401", str(ctx.exception))
+            self.assertNotIn("tok-secret", str(ctx.exception))
+
+    def test_report_status_posts_payload_without_token(self):
+        with _Server() as srv:
+            cfg = self._cfg(srv.base)
+            status = {
+                "schema": 1, "agent": "TestMuse",
+                "reported_at": "2026-12-21T00:01:00Z",
+                "desired_commit": "abc1234", "desired_source": "api",
+                "conformance": "ok", "drifts": [],
+                "measured": {"scripts": [], "core_files": [], "hooks": []},
+                "client": {"version": client.CLIENT_VERSION},
+            }
+            result = client.report_status(cfg, status, dry_run=False)
+            self.assertTrue(result["ok"])
+            posted = srv.state["posted"]
+            self.assertEqual(posted["agent"], "TestMuse")
+            self.assertNotIn("tok-secret", json.dumps(posted))
+            self.assertIsNone(client.find_forbidden(posted)
+                              if hasattr(client, "find_forbidden") else None)
+            client.assert_no_body(posted)
+            req = srv.state["requests"][-1]
+            self.assertEqual(req["authorization"], "Bearer tok-secret")
+
+    def test_report_status_http_error_is_client_error(self):
+        with _Server(fail_code=403) as srv:
+            cfg = self._cfg(srv.base)
+            status = {"schema": 1, "agent": "TestMuse", "drifts": []}
+            with self.assertRaises(client.ClientError) as ctx:
+                client.report_status(cfg, status, dry_run=False)
+            self.assertIn("HTTP 403", str(ctx.exception))
+            self.assertNotIn("tok-secret", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

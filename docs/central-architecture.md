@@ -45,10 +45,12 @@
 
 0. curator 中央化（GHA schedule 本番化、各 agent の curator hook 停止は
    各自導入時。手順は `docs/adoption-guide.md`）
-1. desired state 生成・配布（`tools/desired_state.py`、書き換え検知は
-   `tools/client.py check`）
-2. Workers API 導入（status 一元化、停止時は repo 直接取得へフォールバック）
-3. 自動修復（dry-run 既定）と正本 PR 化（drift-proposal）
+1. desired state 生成・配布（`tools/desired_state.py` / `tools/publish_desired.py`、
+   書き換え検知は `tools/client.py check`。KV 自動配布は `publish-desired.yml`）
+2. Workers API 導入済み（status 一元化、停止時は repo 直接取得へフォールバック。
+   agent token 発行・無効化・集計は `/v1/admin/*` と `tools/worker_admin.py`）
+3. 自動修復（dry-run 既定。クライアントは配布スクリプト・symlink・
+   content-sync コピーを修復可能。正本 PR 化は drift-proposal）
 4. MCP ラッパー（`workers/` に同居済み）
 5. OSS 整備（export、fixture、公開用 README、CONTRIBUTING 等）
 

@@ -34,6 +34,17 @@ class BootstrapDoctorTest(unittest.TestCase):
             self.assertEqual(errors, [], diag)
             self.assertTrue(diag["ok"])
 
+    def test_doctor_detects_bad_hook_syntax(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "instance"
+            bootstrap.bootstrap(REPO_ROOT, target)
+            hook = target / "tools-dist" / "hooks" / "muse-brain-heal.sh"
+            hook.write_text("if then fi\n", encoding="utf-8")
+            diag = doctor.diagnose(target)
+            names = [r["name"] for r in diag["rows"]
+                     if r["level"] == "error"]
+            self.assertIn("hook syntax", names)
+
     def test_bootstrap_refuses_nonempty_target(self):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "instance"
@@ -74,12 +85,23 @@ class GateTest(unittest.TestCase):
             [{"name": "validate", "conclusion": "failure"}])
         self.assertFalse(r["mergeable"])
 
+    def test_audit_direct_skips_repo_without_human_login(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            _git(repo, "init", "-q")
+            result = gate.audit_direct(repo, count=5)
+            self.assertTrue(result["ok"], result)
+            self.assertIn("skipped", result)
+
     def test_audit_direct_flags_manual_commit(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _git(repo, "init", "-q")
             _git(repo, "config", "user.name", "tester")
             _git(repo, "config", "user.email", "tester@example.invalid")
+            (repo / "config").mkdir()
+            (repo / "config" / "brain.yaml").write_text(
+                "human_login: tester\n", encoding="utf-8")
             (repo / "a.txt").write_text("a\n", encoding="utf-8")
             _git(repo, "add", "-A")
             _git(repo, "commit", "-qm", "init")

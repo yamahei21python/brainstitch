@@ -9,9 +9,9 @@ config/hosts.yaml の agent 行から読む。鍵が無い等で App が dry-run
 計画表示）。
 
 使い方:
-  issue_comment.py --agent OPPOMuse --issue 10 --body '完了: ...'
-  issue_comment.py --agent OPPOMuse --issue 10 --body-file report.md
-  printf '完了: ...\n' | issue_comment.py --agent OPPOMuse --issue 10
+  issue_comment.py --agent example-agent --issue 10 --body '完了: ...'
+  issue_comment.py --agent example-agent --issue 10 --body-file report.md
+  printf '完了: ...\n' | issue_comment.py --agent example-agent --issue 10
 """
 from __future__ import annotations
 

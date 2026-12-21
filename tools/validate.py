@@ -336,7 +336,7 @@ def validate_inbox(repo, res):
             res.err(f"{rel}: slug invalid (path traversal 拒否): {slug!r}")
 
 
-def validate_repo(repo: Path, repo_only: bool = False, agent: str = "MacMuse") -> Result:
+def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-agent") -> Result:
     res = Result()
     repo = Path(repo)
     for e in ownership_errors(repo, agent):
@@ -388,7 +388,7 @@ def main(argv=None) -> int:
     ap.add_argument("--repo", default=".")
     ap.add_argument("--repo-only", action="store_true",
                     help="GHA 用: repo 内容のみ（raw-claims 等のローカル state 前提なし）")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     args = ap.parse_args(argv)
     res = validate_repo(Path(args.repo), repo_only=args.repo_only, agent=args.agent)
     for i in res.info:

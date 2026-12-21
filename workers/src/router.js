@@ -6,6 +6,10 @@
 //   GET  /v1/status?agent=X&limit=N       要認証（自 agent or admin、agent 省略は admin のみ）
 //   POST /v1/drift-proposal               要認証（自 agent or admin）
 //   POST /mcp                             要認証（JSON-RPC: tools 4 種）
+//   GET  /v1/admin/agents                 admin（登録 agent 一覧。hash は返さない）
+//   POST /v1/admin/agents                 admin（token 発行・rotate。平文は応答で1回だけ）
+//   DELETE /v1/admin/agents?agent=X       admin（無効化）
+//   GET  /v1/admin/summary                admin（agent 別の最新 conformance 集計）
 //
 // 認証: agent 別 Bearer トークン。保存・照合は sha256 hash のみ。
 // admin は env ADMIN_TOKEN_SHA256（secret、hash のみ）と照合する。
@@ -144,11 +148,65 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
         return json(200, { ok: true, version: API_VERSION, time: now().toISOString() });
       }
 
-      const known = ["/v1/desired", "/v1/status", "/v1/drift-proposal", "/mcp"];
+      const known = [
+        "/v1/desired", "/v1/status", "/v1/drift-proposal", "/mcp",
+        "/v1/admin/agents", "/v1/admin/summary",
+      ];
       if (!known.includes(path)) return json(404, { error: "not found" });
 
       const auth = await authenticate(request);
       if (!auth) return json(401, { error: "unauthorized" });
+
+      if (path === "/v1/admin/agents") {
+        if (auth.role !== "admin") return json(403, { error: "forbidden" });
+        if (request.method === "GET") {
+          return json(200, { agents: await store.listAgents() });
+        }
+        if (request.method === "POST") {
+          const payload = await readJson(request);
+          if (!isAgentName(payload?.agent)) {
+            throw new HttpError(400, "agent invalid");
+          }
+          const token = randomToken();
+          const createdAt = now().toISOString();
+          await store.upsertAgent(payload.agent, await sha256Hex(token), createdAt);
+          // 平文トークンはこの応答でのみ返す（保存・ログ出力しない）。
+          return json(201, {
+            ok: true, agent: payload.agent, token, created_at: createdAt,
+          });
+        }
+        if (request.method === "DELETE") {
+          const agent = url.searchParams.get("agent");
+          if (!isAgentName(agent)) throw new HttpError(400, "agent invalid");
+          const done = await store.disableAgent(agent);
+          if (!done) throw new HttpError(404, "agent not found");
+          return json(200, { ok: true, agent, disabled: true });
+        }
+        return json(405, { error: "method not allowed" });
+      }
+
+      if (path === "/v1/admin/summary") {
+        if (request.method !== "GET") {
+          return json(405, { error: "method not allowed" });
+        }
+        if (auth.role !== "admin") return json(403, { error: "forbidden" });
+        const agents = await store.listAgents();
+        const rows = [];
+        for (const a of agents) {
+          const latest = await store.latestStatus(a.agent);
+          rows.push({
+            agent: a.agent,
+            disabled: Boolean(a.disabled),
+            created_at: a.created_at,
+            desired_commit: latest?.desired_commit ?? null,
+            conformance: latest?.conformance ?? "unknown",
+            reported_at: latest?.reported_at ?? null,
+            received_at: latest?.received_at ?? null,
+            drift_count: latest?.payload?.drifts?.length ?? 0,
+          });
+        }
+        return json(200, { agents: rows });
+      }
 
       if (path === "/v1/desired") {
         if (request.method !== "GET") return json(405, { error: "method not allowed" });
@@ -185,6 +243,14 @@ export function createHandler({ store, adminTokenHash = null, now = () => new Da
       return json(500, { error: "internal error" });
     }
   };
+}
+
+function randomToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export class HttpError extends Error {

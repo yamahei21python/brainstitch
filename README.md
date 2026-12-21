@@ -25,8 +25,9 @@ truth）を git リポジトリで運用するためのコードとテンプレ�
 3. `fixtures/sample-instance/` の骨格を instance へコピーし、
    `example-agent` や `example-user` などのプレースホルダを自分の値に
    置き換える。サンプルの fact・人物ページは消す。
-   （fresh-clone からなら `python3 tools/bootstrap.py --target <instance>` で
-   コードとサンプルをまとめて作れる。）
+   （fresh-clone からなら `python3 tools/bootstrap.py --target <instance> --init-git` で
+   コードとサンプルをまとめて作れる。同期 API を使う場合の手順は
+   `docs/sync-operations.md` を参照。）
 4. instance 側で agent の記憶・設定を育てる。コード側の更新は fork から
    取り込む。
 5. コード側へ変更を公開したい場合は、instance から直接出さず、

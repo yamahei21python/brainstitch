@@ -29,9 +29,9 @@ python3 ~/workspace/custom-skills/context-mode-logs/scripts/ctx.py purge muse-<b
   （2026-12-18 本人が不要と決定）。
 - 更新: `npm install --prefix ~/workspace/tools/context-mode context-mode@<version>`
   で版を固定して入れ直し、上記 search-file で再テストする。
-- Node >= 24.15 が前提（XMuse/OPPOMuse版より吸収）。Muse本体へのhook連携は無く、
+- Node >= 24.15 が前提（example-agent-b/example-agent-c版より吸収）。Muse本体へのhook連携は無く、
   このスキルの薄いMCPクライアント経由で呼ぶ。`ctx.py` 内の `--agent opencode` は
   サーバー起動時の識別子であり、opencodeへの連携・設定変更は行わない。
-- `search-file` の対象パスはホーム配下でなければならない（2026-12-18 OPPOMuse実測:
+- `search-file` の対象パスはホーム配下でなければならない（2026-12-18 example-agent-c実測:
   `/tmp` 配下は "outside the project" で拒否された）。source-label は `muse-<ファイル名>`。
 - 導入: `npm install --prefix ~/workspace/tools/context-mode context-mode@2.2.21`

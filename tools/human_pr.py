@@ -24,7 +24,7 @@ def _git(repo: Path, *args, check=True):
                           capture_output=True, text=True, check=check)
 
 
-def human_pr(repo: Path, title: str, agent: str = "MacMuse",
+def human_pr(repo: Path, title: str, agent: str = "example-agent",
              dry_run: bool = False) -> dict:
     app = GitHubApp(agent, dry_run=dry_run)
     branch = f"review/human/{new_ulid()}"
@@ -62,7 +62,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="human 編集を App 名義 PR 化")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--title", required=True)
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     result = human_pr(Path(args.repo), args.title, args.agent, dry_run=args.dry_run)

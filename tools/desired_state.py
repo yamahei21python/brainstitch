@@ -16,17 +16,20 @@ repo の現在状態から、agent が収束すべき姿を sha256 hash 一覧 J
               wake_summary],
     "scripts": [{"path": "tools-dist/hooks/<配布スクリプト>",
                  "sha256": "<sha256>"}, ...],
-    "core_files": [{"key": "<repo相対パス>", "sha256": "<sha256>",
-                    "method": "copy"}, ...]
+    "core_files": [{"key": "<home相対の固定パス>", "sha256": "<sha256>",
+                    "method": "symlink|copy|hot",
+                    "source": "<repo相対の生成元>"}, ...]
   }
 
-core_files は build 生成物（link.py render の出力。hot-manifest は
-generated_at を含み毎回変わるため除外）と、実在するコアファイル正本
-（AGENTS.md / USER.md / ownership.yaml / config/*.yaml /
-agents/<agent> 配下の固定パス正本）。
+core_files は link.fixed_path_map の固定パス対応表（home 相対キー）を
+正とし、生成元（build 生成物または agents/<agent> 配下の正本）が実在する
+ものだけを載せる。method は config/modes.yaml の同期方式から導く
+（symlink / content-sync→copy / hot）。source はクライアントの自動修復が
+参照する repo 相対の生成元パス。
 tools/*.py は載せない（clone の commit sha で固定されるため）。
 scripts は各 agent がローカルへ導入する配布スクリプト
 （tools-dist/hooks 配下の .sh/.py）が対象。
+commit は必須（git repo で HEAD が取れない場合はエラー）。
 
 生成時刻は載せない（同じ入力で同じ出力になる決定論を優先。時刻は
 commit sha が担う）。既定では render を実行するため repo/build/ を書く
@@ -49,12 +52,8 @@ from hooks_config import load_hooks  # noqa: E402
 SCHEMA = 1
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCRIPTS_DIR_REL = "tools-dist/hooks"
-# コアファイル正本（実在するものだけ載せる）
-CORE_SOURCE_RELS = ["AGENTS.md", "USER.md", "ownership.yaml"]
-AGENT_CORE_RELS = [
-    "AGENTS.overlay.md", "SOUL.md", "IDENTITY.md", "TOOLS.md", "USER.md",
-    "config/skills.yaml",
-]
+# link.load_sync_modes の method → desired/status の method 表記
+_METHOD_MAP = {"symlink": "symlink", "content-sync": "copy", "hot": "hot"}
 
 
 def _git(repo: Path, *args: str) -> str | None:
@@ -107,37 +106,33 @@ def build_desired_state(repo: Path, agent: str,
                 rel = path.relative_to(repo).as_posix()
                 scripts.append({"path": rel, "sha256": sha256_file(path)})
 
-    core_hashes: dict[str, str] = {}
-    # build 生成物（render してから hash。manifest は時刻入りで除外）
+    from link import SYNC_KEYS, fixed_path_map, load_sync_modes, render
     if render_build:
-        from link import render
-        manifest = render(repo, agent)
-        build_names = sorted(manifest.get("files") or {})
-    else:
-        build_dir = repo / "build"
-        build_names = sorted(
-            p.name for p in build_dir.glob(f"*.{agent}.md")
-            if p.is_file()) if build_dir.is_dir() else []
-    for name in build_names:
-        rel = f"build/{name}"
-        digest = sha256_file(repo / rel)
-        if digest:
-            core_hashes[rel] = digest
-    # コアファイル正本（実在分のみ）
-    source_rels = list(CORE_SOURCE_RELS)
-    config_dir = repo / "config"
-    if config_dir.is_dir():
-        source_rels += [f"config/{p.name}"
-                        for p in sorted(config_dir.glob("*.yaml"))]
-    source_rels += [f"agents/{agent}/{rel}" for rel in AGENT_CORE_RELS]
-    for rel in source_rels:
-        digest = sha256_file(repo / rel)
-        if digest:
-            core_hashes[rel] = digest
-
-    core_files = [{"key": rel, "sha256": digest, "method": "copy"}
-                  for rel, digest in sorted(core_hashes.items())]
+        render(repo, agent)
+    modes = load_sync_modes(repo, agent)
+    home_root = Path("/")
+    core_files: list[dict] = []
+    for entry in fixed_path_map(repo, home_root, agent):
+        target = entry["target"]
+        digest = sha256_file(target)
+        if not digest:
+            continue  # 実在しない生成元は捏造しない
+        key = entry["fixed"].relative_to(home_root).as_posix()
+        mode = modes.get(SYNC_KEYS.get(key) or "") or {}
+        method = _METHOD_MAP.get(mode.get("method"), "copy")
+        try:
+            source = target.relative_to(repo).as_posix()
+        except ValueError:
+            source = None
+        row = {"key": key, "sha256": digest, "method": method}
+        if source is not None:
+            row["source"] = source
+        core_files.append(row)
+    core_files.sort(key=lambda r: r["key"])
     commit, dirty = commit_and_dirty(repo)
+    if not commit:
+        raise ValueError("repo is not a git repository with HEAD "
+                         "(desired.commit is required; use git init + commit)")
     return {
         "schema": SCHEMA,
         "agent": agent,
@@ -153,7 +148,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="desired state（sha256 hash一覧）生成")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--out", default="-",
                     help="出力先 JSON パス（既定 '-' は stdout）")
     ap.add_argument("--no-render", action="store_true",

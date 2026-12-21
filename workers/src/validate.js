@@ -125,6 +125,44 @@ export function validateDesired(desired) {
   for (const key of ["hooks", "core_files", "scripts"]) {
     if (!Array.isArray(desired[key])) return `desired.${key} must be a list`;
   }
+  const seen = { hooks: new Set(), core_files: new Set(), scripts: new Set() };
+  for (const hook of desired.hooks) {
+    if (!hook || typeof hook !== "object") return "desired.hooks[] invalid";
+    if (!isNonEmptyString(hook.id, 128)) return "desired.hooks[].id missing";
+    if (seen.hooks.has(hook.id)) return `desired.hooks duplicate id: ${hook.id}`;
+    seen.hooks.add(hook.id);
+    if (!Number.isInteger(hook.poll_sec) || hook.poll_sec <= 0) {
+      return `desired.hooks[${hook.id}].poll_sec invalid`;
+    }
+    if (!isSha256(hook.script_sha256)) {
+      return `desired.hooks[${hook.id}].script_sha256 invalid`;
+    }
+  }
+  for (const core of desired.core_files) {
+    if (!core || typeof core !== "object") return "desired.core_files[] invalid";
+    if (!isNonEmptyString(core.key)) return "desired.core_files[].key missing";
+    if (seen.core_files.has(core.key)) {
+      return `desired.core_files duplicate key: ${core.key}`;
+    }
+    seen.core_files.add(core.key);
+    if (!isSha256(core.sha256)) {
+      return `desired.core_files[${core.key}].sha256 invalid`;
+    }
+    if (!["symlink", "copy", "hot"].includes(core.method)) {
+      return `desired.core_files[${core.key}].method invalid`;
+    }
+  }
+  for (const script of desired.scripts) {
+    if (!script || typeof script !== "object") return "desired.scripts[] invalid";
+    if (!isNonEmptyString(script.path)) return "desired.scripts[].path missing";
+    if (seen.scripts.has(script.path)) {
+      return `desired.scripts duplicate path: ${script.path}`;
+    }
+    seen.scripts.add(script.path);
+    if (!isSha256(script.sha256)) {
+      return `desired.scripts[${script.path}].sha256 invalid`;
+    }
+  }
   return null;
 }
 

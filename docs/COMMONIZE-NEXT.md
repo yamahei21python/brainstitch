@@ -17,7 +17,7 @@ description: 追加共通化候補5件の価値・リスク・工数・推奨順
 
 現状: heal/curator/snapshot の3hookは各自が手登録。heal-watchスクリプト案は
 tools-dist/heal-watch/ にあるが、curator/snapshot の定義は repo に無い。
-MacMuse実測: ~/hooks/scripts/ に3本、poll 300/900/3600秒、venv python必須、
+example-agent実測: ~/hooks/scripts/ に3本、poll 300/900/3600秒、venv python必須、
 slug env必須（未設定で実際に失敗した）。
 価値: VM再構築・新agent追加時に一発で再現できる。失敗知見（venv・slug・
 identity）が定義に焼き込まれる。
@@ -27,8 +27,8 @@ identity）が定義に焼き込まれる。
 ## 2. connectors helper配布（推奨2）
 
 現状: 文書（CONNECTOR.md 34件）は共通化済み。実体は各自ローカル:
-MacMuse実測 custom-connectors 32件・173ファイル・968KB、うちスクリプト40本。
-XMuse/OPPOMuseは文書だけ受け取り、helperが無い connector は使えない
+example-agent実測 custom-connectors 32件・173ファイル・968KB、うちスクリプト40本。
+example-agent-b/example-agent-cは文書だけ受け取り、helperが無い connector は使えない
 （local-search で実際に発生し、tools-dist配布で解消した）。
 価値: 高。文書と実体の乖離が消え、3人で同じ道具が使える。
 リスク: 中。helperに鍵・tokenが埋まっていないか全件スキャン必須。
@@ -38,7 +38,7 @@ connector.yaml は接続状態を含むため配布対象外（文書＋helper�
 ## 3. alignment SUMMARY（推奨3）
 
 現状: SYNTHESIS は各自別内容（Mac 20.3KB / X 16.5KB / OPPO 13.6KB）。
-SUMMARY.source.md は MacMuse のみ（1,765B）。固定パス
+SUMMARY.source.md は example-agent のみ（1,765B）。固定パス
 ~/dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md は夜間job生成物で、
 上書きすると job の入力・出力が壊れる恐れがあり未切替。
 価値: 中。hot圧縮（20KB→1.8KB）だが、alignment は現在も常駐注入されており、

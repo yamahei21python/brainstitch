@@ -132,7 +132,7 @@ def compress_index(full_text: str, kind: str = "people") -> str:
     return "\n".join(lines) + "\n" if count else ""
 
 
-def render(repo: Path, agent: str = "MacMuse") -> dict:
+def render(repo: Path, agent: str = "example-agent") -> dict:
     """生成型 build を再生成する（追跡ファイルは変更しない、§5.1）。"""
     build = repo / "build"
     build.mkdir(parents=True, exist_ok=True)
@@ -673,7 +673,7 @@ def main(argv=None) -> int:
                     help="compress-index 対象")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--home", default=str(Path.home()))
-    ap.add_argument("--agent", default="MacMuse")
+    ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--choose", choices=["repo", "local"])

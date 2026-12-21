@@ -4,7 +4,7 @@ description: custom-connectorsのhelper実体を各agentへ配置するときに
 # connectors helper 配布物
 
 `connectors/`（CONNECTOR.md 34件、共通正本）に対応する helper 実体。
-MacMuse の `~/workspace/custom-connectors/` から `bin/*.py` のみ取り込んだ
+example-agent の `~/workspace/custom-connectors/` から `bin/*.py` のみ取り込んだ
 （31 connector・40本）。2026-12-20 全件秘密スキャン hit 0
 （誤検知4件は目視確認のうえ scan_secrets.py allowlist に正確な
 メッセージ単位で登録）。

@@ -76,7 +76,7 @@ fi
 echo "$SLOT" > "$STATE/last-slot"
 rm -f "$STATE/result" "$STATE/reported"
 setsid bash -c '
-  cd "$1" && python3 tools/curate.py --repo . --agent MacMuse --publish \
+  cd "$1" && python3 tools/curate.py --repo . --agent example-agent --publish \
     >> "$2/curator.log" 2>&1
   echo $? > "$2/result"
 ' _ "$REPO" "$STATE" >/dev/null 2>&1 &
@@ -96,7 +96,7 @@ silent "curator launched for slot $SLOT" '{}'
 ```bash
 cd <clone>
 # App 用環境変数（repo slug / app id / installation id）を設定した上で
-python3 tools/sync_daemon.py --repo . --agent MacMuse --watch --interval 60
+python3 tools/sync_daemon.py --repo . --agent example-agent --watch --interval 60
 ```
 
 - 15 分デバウンス窓は `~/.local/state/sync-daemon-state.json` に永続化。
@@ -111,8 +111,8 @@ python3 tools/sync_daemon.py --repo . --agent MacMuse --watch --interval 60
 
 ```bash
 cd <clone>
-python3 tools/pull_watcher.py --repo . --agent MacMuse --watch --interval 300
-python3 tools/link.py heal --repo . --agent MacMuse   # 起動時・異常時
+python3 tools/pull_watcher.py --repo . --agent example-agent --watch --interval 300
+python3 tools/link.py heal --repo . --agent example-agent   # 起動時・異常時
 ```
 
 - pull_watcher は 5 分毎に reconcile → render。sync_daemon と同じ
@@ -162,7 +162,7 @@ curator clone（~/muse-brain-curator、main 6603e85）で dry-run 1サイクル�
 
 ## heal見張り（symlink置換対策）
 
-2026-12-20 14:55、XMuseで relationships loop が people/groups 両INDEXを
+2026-12-20 14:55、example-agent-bで relationships loop が people/groups 両INDEXを
 atomic rename で書き、symlinkが実ファイルに置換された。内容は最新化されるため、
 放置すると共通正本と乖離する。heal常駐が必須。
 
@@ -172,7 +172,7 @@ atomic rename で書き、symlinkが実ファイルに置換された。内容�
   環境変数 MUSE_BRAIN_REPO（cloneパス）と MUSE_BRAIN_AGENT を各agentで設定。
 - healは切替済みパスだけ対象（未切替実ファイルはskip）。置換内容は
   INDEX.fullへ取り込んでから再linkする（link.py heal の既存動作）。
-- MacMuse実地確認（2026-12-20）: 通常書込はsymlink先へ、atomic renameは
+- example-agent実地確認（2026-12-20）: 通常書込はsymlink先へ、atomic renameは
   置換。heal --only で復旧確認済み。相対パス指定時のリンク切れは修正済み。
 
 ## content-sync（コアファイルの内容同期）
@@ -183,7 +183,7 @@ atomic rename で書き、symlinkが実ファイルに置換された。内容�
 content-sync 方式にする（atomic rename も使わない）。
 
 - 方式と有効化は config/modes.yaml の sync.<agent> に記録。
-  MacMuse は people/groups=symlink、他=content-sync。
+  example-agent は people/groups=symlink、他=content-sync。
   USER/TOOLS は同期済みで enabled、AGENTS/MEMORY/alignment は未切替で
   enabled: false（`--enable <key>` 指定時のみ書込）。
 - 同期元: build/AGENTS.<agent>.md、build/MEMORY.<agent>.md、

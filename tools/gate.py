@@ -107,7 +107,12 @@ def audit_direct(repo: Path, count: int = 20) -> dict:
     - GitHub Actions bot による自動コミット（curator 等）は対象外。
     - それ以外の直近コミットを直接 push 疑いとして返す。
     ローカル git のみで判定する近似であり、最終確認は PR 紐付けで行う。
+    `human_login`（config/brain.yaml）が無い repo（public 単体等）では
+    監査対象外として ok=True + skipped を返す。
     """
+    if not load_human_login(repo):
+        return {"ok": True, "skipped": "human_login not configured",
+                "checked": 0, "direct_candidates": []}
     rc, out, err = _git(repo, "log", f"-n{int(count)}",
                         "--format=%H%x09%P%x09%an%x09%ae%x09%s")
     if rc != 0:

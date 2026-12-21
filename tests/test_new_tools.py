@@ -1,0 +1,336 @@
+"""publish_desired / deploy_worker / worker_admin のテスト。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+import deploy_worker  # noqa: E402
+import publish_desired  # noqa: E402
+import worker_admin  # noqa: E402
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def make_agent_repo(root: Path) -> Path:
+    _write(root / ".gitignore", "build/\n__pycache__/\n")
+    _write(root / "AGENTS.md", "# agents\n")
+    _write(root / "ownership.yaml", "version: 2\nwriters: {}\n")
+    _write(root / "config" / "hooks.yaml", """\
+hooks:
+  - id: muse-brain-heal
+    poll_sec: 300
+    script: muse-brain-heal.sh
+    wake_summary: heal summary
+    slot: {kind: poll}
+    wake_prompt: "heal failed ({agent})"
+    report_condition: failure only
+    monitored_by_heartbeat: true
+""")
+    _write(root / "tools-dist" / "hooks" / "muse-brain-heal.sh",
+           "#!/usr/bin/env bash\n# poll=300秒\n")
+    agent = root / "agents" / "TestAgent"
+    _write(agent / "SOUL.md", "# soul\n")
+    _write(agent / "IDENTITY.md", "# identity\n")
+    _write(agent / "memory" / "sources" / "recent.md", "recent\n")
+    _write(agent / "memory" / "sources" / "index.md", "index\n")
+    for args in (["init", "-q"], ["config", "user.name", "t"],
+                 ["config", "user.email", "t@example.invalid"],
+                 ["add", "-A"], ["commit", "-qm", "init"]):
+        subprocess.run(["git", "-C", str(root), *args], check=True)
+    return root
+
+
+class TestPublishDesired(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = make_agent_repo(self.root / "repo")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_discover_and_publish_local(self):
+        self.assertEqual(publish_desired.discover_agents(self.repo),
+                         ["TestAgent"])
+        out_dir = self.root / "out"
+        result = publish_desired.publish(
+            self.repo, ["TestAgent"], out_dir=out_dir)
+        entry = result["agents"][0]
+        self.assertEqual(entry["agent"], "TestAgent")
+        self.assertEqual(entry["dirty"], False)
+        payload = json.loads((out_dir / "TestAgent.json").read_text())
+        self.assertEqual(payload["agent"], "TestAgent")
+        self.assertEqual(payload["commit"], entry["commit"])
+        keys = {c["key"]: c for c in payload["core_files"]}
+        self.assertIn("AGENTS.md", keys)
+        self.assertEqual(keys["AGENTS.md"]["source"], "build/AGENTS.TestAgent.md")
+        self.assertIn("method", keys["AGENTS.md"])
+
+    def test_dry_run_with_kv_plans_without_writing(self):
+        out_dir = self.root / "out"
+        result = publish_desired.publish(
+            self.repo, ["TestAgent"], out_dir=out_dir, kv=True,
+            wrangler_config=self.root / "wrangler.toml", dry_run=True)
+        actions = result["agents"][0]["actions"]
+        self.assertEqual([a["action"] for a in actions], ["local", "kv"])
+        self.assertTrue(all(a.get("dry_run") for a in actions))
+        self.assertFalse(out_dir.exists())
+
+    def test_kv_requires_wrangler_config(self):
+        with self.assertRaises(ValueError):
+            publish_desired.publish(self.repo, ["TestAgent"], kv=True)
+
+    def test_no_agents(self):
+        empty = self.root / "empty"
+        empty.mkdir()
+        self.assertEqual(publish_desired.publish(empty, []),
+                         {"agents": [], "note": "no agents under agents/"})
+
+    def test_main_cli(self):
+        out_dir = self.root / "cli-out"
+        rc = publish_desired.main([
+            "--repo", str(self.repo), "--all", "--out-dir", str(out_dir)])
+        self.assertEqual(rc, 0)
+        self.assertTrue((out_dir / "TestAgent.json").is_file())
+
+
+class TestDeployWorker(unittest.TestCase):
+    def setUp(self):
+        self.toml = (REPO_ROOT / "workers" / "wrangler.toml").read_text()
+
+    def test_render_substitutes_and_disables_preview(self):
+        out = deploy_worker.render_wrangler_toml(
+            self.toml, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+            "af72eae4e1254dffbce1074627ea2963")
+        self.assertNotIn("REPLACE_WITH", out)
+        self.assertIn("preview_urls = false", out)
+
+    def test_render_rejects_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            deploy_worker.render_wrangler_toml(self.toml, "bad", "bad")
+        with self.assertRaises(ValueError):
+            deploy_worker.render_wrangler_toml("name = x\n", "a" * 32, "b" * 32)
+
+    def test_dry_run_plan_hides_secret_and_token(self):
+        with tempfile.TemporaryDirectory() as td:
+            token_file = Path(td) / "admin.token"
+            token_file.write_text("super-secret-token-value\n")
+            result = deploy_worker.deploy(
+                REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+                "af72eae4e1254dffbce1074627ea2963", token_file)
+            self.assertFalse(result["apply"])
+            dumped = json.dumps(result)
+            self.assertNotIn("super-secret-token-value", dumped)
+            self.assertNotIn(hashlib.sha256(
+                b"super-secret-token-value\n").hexdigest()[:16], dumped)
+            labels = [c["label"] for c in result["commands"]]
+            self.assertEqual(labels, [
+                "apply D1 schema", "set admin secret", "deploy worker"])
+
+    def test_read_admin_hash(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "tok"
+            p.write_text("abc\n")
+            self.assertEqual(
+                deploy_worker.read_admin_hash(p),
+                hashlib.sha256(b"abc").hexdigest())
+            with self.assertRaises(ValueError):
+                deploy_worker.read_admin_hash(Path(td) / "missing")
+
+
+class _AdminHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, payload):
+        raw = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _auth(self):
+        return self.headers.get("Authorization")
+
+    def do_POST(self):
+        if self._auth() != "Bearer admin-tok":
+            self._send(401, {"error": "unauthorized"})
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n).decode())
+        self.server.state["issued"] = body["agent"]
+        self._send(201, {"ok": True, "agent": body["agent"],
+                         "token": "new-token-123",
+                         "created_at": "2026-12-21T00:00:00Z"})
+
+    def do_GET(self):
+        if self._auth() != "Bearer admin-tok":
+            self._send(401, {"error": "unauthorized"})
+            return
+        self._send(200, {"agents": [{
+            "agent": "TestAgent", "disabled": False,
+            "created_at": "2026-12-21T00:00:00Z",
+            "conformance": "ok",
+            "received_at": self.server.state["received_at"],
+            "reported_at": self.server.state["received_at"],
+            "desired_commit": "abc", "drift_count": 0,
+        }]})
+
+    def do_DELETE(self):
+        if self._auth() != "Bearer admin-tok":
+            self._send(401, {"error": "unauthorized"})
+            return
+        self._send(200, {"ok": True, "agent": "TestAgent", "disabled": True})
+
+
+class TestWorkerAdmin(unittest.TestCase):
+    def _server(self):
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _AdminHandler)
+        httpd.state = {
+            "received_at": datetime.now(timezone.utc).isoformat(),
+        }
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        return httpd, t, base
+
+    def test_issue_saves_token_file_mode_600_and_hides_it(self):
+        httpd, t, base = self._server()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "agent.token"
+                result = worker_admin.issue(
+                    base, "admin-tok", "NewAgent", out=out)
+                self.assertNotIn("new-token-123", json.dumps(result))
+                self.assertEqual(out.read_text().strip(), "new-token-123")
+                self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+                self.assertEqual(httpd.state["issued"], "NewAgent")
+
+                # --out なしは応答のトークンをそのまま返す
+                direct = worker_admin.issue(base, "admin-tok", "Other")
+                self.assertEqual(direct["token"], "new-token-123")
+        finally:
+            httpd.shutdown(); httpd.server_close(); t.join(5)
+
+    def test_summary_marks_stale_and_revoked(self):
+        httpd, t, base = self._server()
+        try:
+            old = (datetime.now(timezone.utc)
+                   - timedelta(hours=2)).isoformat()
+            httpd.state["received_at"] = old
+            result = worker_admin.summary(
+                base, "admin-tok", stale_sec=3600)
+            row = result["agents"][0]
+            self.assertTrue(row["stale"])
+            now = datetime.now(timezone.utc)
+            httpd.state["received_at"] = now.isoformat()
+            result = worker_admin.summary(
+                base, "admin-tok", stale_sec=3600, now=now)
+            self.assertFalse(result["agents"][0]["stale"])
+            revoked = worker_admin.api_request(
+                base, "DELETE",
+                "/v1/admin/agents?agent=TestAgent", "admin-tok")
+            self.assertTrue(revoked["disabled"])
+        finally:
+            httpd.shutdown(); httpd.server_close(); t.join(5)
+
+    def test_summary_fail_on_problems_cli(self):
+        httpd, t, base = self._server()
+        try:
+            old = (datetime.now(timezone.utc)
+                   - timedelta(hours=2)).isoformat()
+            httpd.state["received_at"] = old
+            with tempfile.TemporaryDirectory() as td:
+                tf = Path(td) / "admin.token"
+                tf.write_text("admin-tok\n")
+                rc = worker_admin.main([
+                    "--api-base", base, "--token-file", str(tf),
+                    "summary", "--stale-sec", "3600", "--fail-on-problems"])
+                self.assertEqual(rc, 1)
+                httpd.state["received_at"] = datetime.now(
+                    timezone.utc).isoformat()
+                rc = worker_admin.main([
+                    "--api-base", base, "--token-file", str(tf),
+                    "summary", "--stale-sec", "3600", "--fail-on-problems"])
+                self.assertEqual(rc, 0)
+        finally:
+            httpd.shutdown(); httpd.server_close(); t.join(5)
+
+    def test_errors_wrap_and_token_not_logged(self):
+        httpd, t, base = self._server()
+        try:
+            with self.assertRaises(worker_admin.AdminError) as ctx:
+                worker_admin.issue(base, "wrong-token", "X")
+            self.assertIn("HTTP 401", str(ctx.exception))
+            self.assertNotIn("wrong-token", str(ctx.exception))
+        finally:
+            httpd.shutdown(); httpd.server_close(); t.join(5)
+        with self.assertRaises(worker_admin.AdminError):
+            worker_admin.load_token(Path("/nonexistent/token"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestSemanticLane(unittest.TestCase):
+    def test_build_and_write_proposal(self):
+        import semantic_lane
+        from brain_common import new_ulid
+        sid = new_ulid()
+        proposal = semantic_lane.build_fact_proposal(
+            claim="example-agent は短い報告を好む",
+            source_id=sid, source_kind="statement",
+            origin_key="origin-1", recorded_by="example-agent",
+            excerpt="短い報告が好き（サンプル）", project="demo",
+            now="2026-12-21T00:00:00Z")
+        ev = proposal["payload"]["evidence"]
+        self.assertTrue(ev["hash_verified"])
+        self.assertEqual(ev["excerpt_sha256"],
+                         semantic_lane.excerpt_sha256(ev["excerpt"]))
+        self.assertEqual(ev["date"], "2026-12-21")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "agents" / "example-agent" / "inbox").mkdir(parents=True)
+            result = semantic_lane.write_proposal(
+                repo, "example-agent", proposal)
+            path = Path(result["path"])
+            self.assertTrue(path.is_file())
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["kind"], "fact_proposal")
+            self.assertEqual(saved["payload"]["evidence"]["source_id"], sid)
+
+    def test_rejects_invalid_provenance(self):
+        import semantic_lane
+        from brain_common import new_ulid
+        sid = new_ulid()
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.build_fact_proposal(
+                claim="x", source_id="not-ulid", source_kind="statement",
+                origin_key="o", recorded_by="a", excerpt="e")
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.build_fact_proposal(
+                claim="x", source_id=sid, source_kind="statement",
+                origin_key="o", recorded_by="a", excerpt="e",
+                sensitivity="restricted")
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.build_fact_proposal(
+                claim="x", source_id=sid, source_kind="statement",
+                origin_key="o", recorded_by="a", excerpt="e",
+                project="bad slug")

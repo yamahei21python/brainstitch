@@ -221,7 +221,7 @@ tools:
     verify_cmd: "test -x ~/workspace/bin/ssh-mba"
     secrets: local-file
     depends_on: []
-    notes: "MacMuse固有。鍵はローカルのみ。Macスリープで切断、作業中caffeinate"
+    notes: "example-agent固有。鍵はローカルのみ。Macスリープで切断、作業中caffeinate"
   - name: zen-proxy
     purpose: Zen無料枠リクエストのMac出口中継＋枠確認
     scope: agent-local
@@ -262,7 +262,7 @@ tools:
     verify_cmd: "command -v uv"
     secrets: none
     depends_on: []
-    notes: "XMuse棚卸しで基盤として共通化決定。版はagent間差あり（X 0.13.6 / Mac 0.13.5）"
+    notes: "example-agent-b棚卸しで基盤として共通化決定。版はagent間差あり（X 0.13.6 / Mac 0.13.5）"
   - name: irodori-cpu
     purpose: ローカルTTS（GPU不要）
     scope: common
@@ -274,7 +274,7 @@ tools:
     verify_cmd: null
     secrets: none
     depends_on: []
-    notes: "共通化候補。実体はXMuse側、配布経路未整備"
+    notes: "共通化候補。実体はexample-agent-b側、配布経路未整備"
   - name: bcalendar
     purpose: BCalendar CSV/ICS書き出し・復元＋自前ホスト試作
     scope: common
@@ -286,7 +286,7 @@ tools:
     verify_cmd: null
     secrets: none
     depends_on: []
-    notes: "共通化候補。実体はOPPOMuse側、宣言のみ（取り込まない）"
+    notes: "共通化候補。実体はexample-agent-c側、宣言のみ（取り込まない）"
   - name: muse-brain-venv
     purpose: GitHub App JWT署名用venv（cryptography）
     scope: common
