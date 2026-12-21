@@ -100,25 +100,27 @@ class DesiredStateTest(unittest.TestCase):
             curator["script_sha256"],
             hashlib.sha256(script.read_bytes()).hexdigest())
 
+        scripts = {s["path"]: s["sha256"] for s in state["scripts"]}
         self.assertEqual(
-            set(state["scripts"]),
+            set(scripts),
             {"tools-dist/hooks/muse-brain-curator.sh",
              "tools-dist/hooks/muse-brain-heal.sh",
              "tools-dist/hooks/snapshot.py"})
-        for rel, digest in state["scripts"].items():
+        for rel, digest in scripts.items():
             self.assertEqual(
                 digest,
                 hashlib.sha256((self.repo / rel).read_bytes()).hexdigest())
 
-        core = state["core_files"]
+        core = {c["key"]: c for c in state["core_files"]}
         for rel in ("build/AGENTS.TestAgent.md", "build/MEMORY.TestAgent.md",
                     "AGENTS.md", "USER.md", "ownership.yaml",
                     "config/brain.yaml", "config/hooks.yaml",
                     "agents/TestAgent/SOUL.md",
                     "agents/TestAgent/IDENTITY.md"):
             self.assertIn(rel, core)
+            self.assertEqual(core[rel]["method"], "copy")
             self.assertEqual(
-                core[rel],
+                core[rel]["sha256"],
                 hashlib.sha256((self.repo / rel).read_bytes()).hexdigest())
         # 存在しないもの・時刻入り manifest は載せない
         self.assertNotIn("agents/TestAgent/config/skills.yaml", core)
@@ -152,9 +154,9 @@ class DesiredStateTest(unittest.TestCase):
     def test_no_render_without_build(self):
         state = desired_state.build_desired_state(
             self.repo, "TestAgent", render_build=False)
-        self.assertFalse(
-            any(rel.startswith("build/") for rel in state["core_files"]))
-        self.assertIn("AGENTS.md", state["core_files"])
+        keys = {c["key"] for c in state["core_files"]}
+        self.assertFalse(any(rel.startswith("build/") for rel in keys))
+        self.assertIn("AGENTS.md", keys)
 
 
 if __name__ == "__main__":

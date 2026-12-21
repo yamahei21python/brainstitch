@@ -175,9 +175,12 @@ def validate_desired(desired: object) -> dict:
         raise ClientError("desired is not an object")
     if desired.get("schema") != DESIRED_SCHEMA:
         raise ClientError(f"unsupported desired schema: {desired.get('schema')!r}")
-    for key in ("commit", "generated_at", "agent"):
+    for key in ("commit", "agent"):
         if not isinstance(desired.get(key), str) or not desired[key]:
             raise ClientError(f"desired.{key} missing")
+    if "generated_at" in desired and desired["generated_at"] is not None \
+            and not isinstance(desired["generated_at"], str):
+        raise ClientError("desired.generated_at invalid")
     for key in ("hooks", "core_files", "scripts"):
         if not isinstance(desired.get(key), list):
             raise ClientError(f"desired.{key} must be a list")

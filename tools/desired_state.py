@@ -14,8 +14,10 @@ repo の現在状態から、agent が収束すべき姿を sha256 hash 一覧 J
     "hooks": [config/hooks.yaml 由来。id/execution/centralized/poll_sec/
               script/script_path/script_sha256/monitored_by_heartbeat/
               wake_summary],
-    "scripts": {"tools-dist/hooks/<配布スクリプト>": "<sha256>", ...},
-    "core_files": {"<repo相対パス>": "<sha256>", ...}
+    "scripts": [{"path": "tools-dist/hooks/<配布スクリプト>",
+                 "sha256": "<sha256>"}, ...],
+    "core_files": [{"key": "<repo相対パス>", "sha256": "<sha256>",
+                    "method": "copy"}, ...]
   }
 
 core_files は build 生成物（link.py render の出力。hot-manifest は
@@ -97,15 +99,15 @@ def build_desired_state(repo: Path, agent: str,
             "wake_summary": h["wake_summary"],
         })
 
-    scripts = {}
+    scripts: list[dict] = []
     scripts_dir = repo / SCRIPTS_DIR_REL
     if scripts_dir.is_dir():
         for path in sorted(scripts_dir.iterdir()):
             if path.is_file() and path.suffix in (".sh", ".py"):
                 rel = path.relative_to(repo).as_posix()
-                scripts[rel] = sha256_file(path)
+                scripts.append({"path": rel, "sha256": sha256_file(path)})
 
-    core_files: dict[str, str] = {}
+    core_hashes: dict[str, str] = {}
     # build 生成物（render してから hash。manifest は時刻入りで除外）
     if render_build:
         from link import render
@@ -120,7 +122,7 @@ def build_desired_state(repo: Path, agent: str,
         rel = f"build/{name}"
         digest = sha256_file(repo / rel)
         if digest:
-            core_files[rel] = digest
+            core_hashes[rel] = digest
     # コアファイル正本（実在分のみ）
     source_rels = list(CORE_SOURCE_RELS)
     config_dir = repo / "config"
@@ -131,8 +133,10 @@ def build_desired_state(repo: Path, agent: str,
     for rel in source_rels:
         digest = sha256_file(repo / rel)
         if digest:
-            core_files[rel] = digest
+            core_hashes[rel] = digest
 
+    core_files = [{"key": rel, "sha256": digest, "method": "copy"}
+                  for rel, digest in sorted(core_hashes.items())]
     commit, dirty = commit_and_dirty(repo)
     return {
         "schema": SCHEMA,
@@ -140,8 +144,8 @@ def build_desired_state(repo: Path, agent: str,
         "commit": commit,
         "dirty": dirty,
         "hooks": hook_rows,
-        "scripts": dict(sorted(scripts.items())),
-        "core_files": dict(sorted(core_files.items())),
+        "scripts": scripts,
+        "core_files": core_files,
     }
 
 

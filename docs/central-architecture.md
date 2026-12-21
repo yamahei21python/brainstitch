@@ -52,13 +52,14 @@
 4. MCP ラッパー（`workers/` に同居済み）
 5. OSS 整備（export、fixture、公開用 README、CONTRIBUTING 等）
 
-## デプロイ手順（Workers、未実施）
+## デプロイ手順（Workers）
 
 `workers/README.md` 参照。要点: D1/KV 作成 → `wrangler.toml` の
-プレースホルダ置換 → `schema.sql` 適用 → agent 登録（トークンは hash のみ）
-→ secret 投入 → `wrangler deploy`。Cloudflare アカウントは実施記録
-カレンダーと同じ名義。デプロイ用クレデンシャルが手元に無いため実デプロイは
-未実施。
+プレースホルダ置換（実 ID は repo 外の一時設定で扱い commit しない）→
+`schema.sql` 適用 → agent 登録（トークンは hash のみ）→ secret 投入
+（`ADMIN_TOKEN_SHA256`）→ `wrangler deploy`。Cloudflare アカウントは
+実施記録カレンダーと同じ名義。平文トークンは repo 外（`~/.config/` 等、
+mode 600）にのみ置く。
 
 ## 各 agent の導入
 
