@@ -8,6 +8,7 @@ client.py から分割した実装。外部 I/O は API 取得とローカル de
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -16,6 +17,11 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+try:
+    import requests
+except ImportError:  # 任意依存: 無い環境では urllib へ縮退する
+    requests = None  # type: ignore[assignment]
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_api import sign_headers  # noqa: E402
@@ -40,7 +46,7 @@ __all__ = [
     "HEX64", "FORBIDDEN_KEYS", "ClientError", "Config", "load_config",
     "validate_desired", "local_desired_candidates", "fetch_desired",
     "sha256_file", "measure_file", "_safe_join", "_is_sha256",
-    "_is_legacy_core_key", "_http_json", "_desired_cache_paths",
+    "_is_legacy_core_key", "_http_json", "_http_send", "_desired_cache_paths",
     "_atomic_cache_write", "_fetch_desired_api",
 ]
 
@@ -193,6 +199,42 @@ def validate_desired(desired: object) -> dict:
     return desired
 
 
+def _http_send(method: str, url: str, headers: dict,
+               data: bytes | None, timeout: float) -> tuple[int, object, bytes]:
+    """HTTP 往復 1 回。(status, headers, body) を返し、HTTP エラーは例外にしない。
+
+    proxy 経由で urllib が大きい応答を途中で切る環境があるため、
+    requests が使える場合はそちらを優先し、無ければ urllib へ縮退する。
+    接続・読み取り失敗はどちらも ClientError（network error）に正規化する。
+    """
+    path = urllib.parse.urlsplit(url).path
+    if requests is not None:
+        try:
+            resp = requests.request(method, url, headers=headers,
+                                    data=data, timeout=timeout)
+            return resp.status_code, resp.headers, resp.content
+        except requests.RequestException as exc:
+            raise ClientError(
+                f"{method} {path}: network error ({exc})") from exc
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as exc:
+        code, resp_headers = exc.code, exc.headers
+        try:
+            exc.close()
+        except Exception:
+            pass
+        return code, resp_headers, b""
+    except urllib.error.URLError as exc:
+        raise ClientError(
+            f"{method} {path}: network error ({exc.reason})") from exc
+    except (http.client.HTTPException, OSError) as exc:
+        raise ClientError(
+            f"{method} {path}: network error ({exc})") from exc
+
+
 def _http_json(method: str, url: str, token: str, timeout: float,
                payload: dict | None = None) -> dict:
     data = None
@@ -203,23 +245,10 @@ def _http_json(method: str, url: str, token: str, timeout: float,
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
     headers.update(sign_headers(method, url, data, token))
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
-    except urllib.error.HTTPError as exc:
-        code = exc.code
-        try:
-            exc.close()
-        except Exception:
-            pass
+    code, _resp_headers, body = _http_send(method, url, headers, data, timeout)
+    if code >= 400:
         raise ClientError(
-            f"{method} {urllib.parse.urlsplit(url).path}: HTTP {code}") \
-            from exc
-    except urllib.error.URLError as exc:
-        raise ClientError(
-            f"{method} {urllib.parse.urlsplit(url).path}: "
-            f"network error ({exc.reason})") from exc
+            f"{method} {urllib.parse.urlsplit(url).path}: HTTP {code}")
     try:
         parsed = json.loads(body.decode("utf-8")) if body else {}
     except ValueError as exc:
@@ -275,24 +304,14 @@ def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
         except OSError:
             pass
     headers.update(sign_headers("GET", url, None, cfg.token))
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
-            body = resp.read()
-            etag = resp.headers.get("ETag")
-    except urllib.error.HTTPError as exc:
-        code = exc.code
-        try:
-            exc.close()
-        except Exception:
-            pass
-        if code == 304 and cache_json.is_file():
-            cached = json.loads(cache_json.read_text(encoding="utf-8"))
-            return validate_desired(cached), "api"
-        raise ClientError(f"GET /v1/desired: HTTP {code}") from exc
-    except urllib.error.URLError as exc:
-        raise ClientError(
-            f"GET /v1/desired: network error ({exc.reason})") from exc
+    code, resp_headers, body = _http_send(
+        "GET", url, headers, None, cfg.timeout)
+    etag = resp_headers.get("ETag") if resp_headers is not None else None
+    if code == 304 and cache_json.is_file():
+        cached = json.loads(cache_json.read_text(encoding="utf-8"))
+        return validate_desired(cached), "api"
+    if code >= 400 or code == 304:
+        raise ClientError(f"GET /v1/desired: HTTP {code}")
     try:
         desired = json.loads(body.decode("utf-8")) if body else {}
         if "schema" not in desired and isinstance(desired.get("desired"), dict):

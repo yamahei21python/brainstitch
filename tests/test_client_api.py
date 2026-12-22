@@ -7,12 +7,14 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 import client  # noqa: E402
+import client_core  # noqa: E402
 
 
 def sha(text: str) -> str:
@@ -215,6 +217,64 @@ class TestClientApi(unittest.TestCase):
                 client.report_status(cfg, status, dry_run=False)
             self.assertIn("HTTP 403", str(ctx.exception))
             self.assertNotIn("tok-secret", str(ctx.exception))
+
+
+class TestHttpSendTransport(unittest.TestCase):
+    """requests 優先・urllib 縮退・エラー正規化（proxy 経由の途中切断対策）。"""
+
+    def _fake_requests(self, status=200, body=b"{}", headers=None,
+                       exc=None):
+        fake = mock.Mock()
+        fake.RequestException = type("RequestException", (Exception,), {})
+        if exc is not None:
+            fake.request.side_effect = fake.RequestException(str(exc))
+        else:
+            resp = mock.Mock(status_code=status, content=body)
+            resp.headers = headers or {}
+            fake.request.return_value = resp
+        return fake
+
+    def test_requests_preferred_when_available(self):
+        fake = self._fake_requests(body=b'{"ok": true}',
+                                   headers={"ETag": '"e1"'})
+        with mock.patch.object(client_core, "requests", fake), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            code, headers, body = client._http_send(
+                "GET", "https://example.invalid/v1/desired?agent=X",
+                {"Authorization": "Bearer tok"}, None, 5.0)
+        self.assertEqual((code, body), (200, b'{"ok": true}'))
+        self.assertEqual(headers.get("ETag"), '"e1"')
+        urlopen.assert_not_called()
+        _args, kwargs = fake.request.call_args
+        self.assertEqual(kwargs["timeout"], 5.0)
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer tok")
+
+    def test_requests_http_error_status_returned_not_raised(self):
+        fake = self._fake_requests(status=404, body=b'{"error": "x"}')
+        with mock.patch.object(client_core, "requests", fake):
+            code, _headers, _body = client._http_send(
+                "GET", "https://example.invalid/v1/desired", {}, None, 5.0)
+        self.assertEqual(code, 404)
+
+    def test_requests_network_error_normalized_without_token(self):
+        fake = self._fake_requests(exc="connection reset")
+        with mock.patch.object(client_core, "requests", fake):
+            with self.assertRaises(client.ClientError) as ctx:
+                client._http_send(
+                    "GET", "https://example.invalid/v1/desired?agent=X",
+                    {"Authorization": "Bearer tok-secret"}, None, 5.0)
+        self.assertIn("GET /v1/desired: network error", str(ctx.exception))
+        self.assertNotIn("tok-secret", str(ctx.exception))
+
+    def test_urllib_fallback_when_requests_missing(self):
+        with _Server() as srv, mock.patch.object(client_core, "requests", None):
+            cfg = client.Config(
+                agent="TestMuse", api_base=srv.base, token="tok-secret",
+                repo=Path("/nonexistent-repo"),
+                home=Path(tempfile.mkdtemp()), timeout=5.0)
+            desired, source = client.fetch_desired(cfg)
+            self.assertEqual(source, "api")
+            self.assertEqual(desired["commit"], "abc1234")
 
 
 if __name__ == "__main__":
