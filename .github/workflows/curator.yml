@@ -28,11 +28,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: instance guard (skip on public code-only repo)
+        id: guard
+        run: |
+          if [ -d agents ]; then
+            echo "is_instance=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_instance=false" >> "$GITHUB_OUTPUT"
+            echo "curator: no agents/ (public code-only repo), skipping"
+          fi
       - name: install deps
+        if: steps.guard.outputs.is_instance == 'true'
         # curate.py の外部依存は pyyaml のみ（cryptography は App 鍵経路でのみ
         # 遅延 import され、中央実行では使わない）。
         run: python3 -m pip install --quiet "pyyaml==6.0.1"
       - name: curate (central, real write)
+        if: steps.guard.outputs.is_instance == 'true'
         # --dry-run は付けない: inbox 処理・index 再生成を実書き込みする。
         # --publish も付けない: あれは daemon 経路（sync_daemon が writer 別に
         # commit し、GitHub App 経由で一時ブランチへ push して PR 化する）。
@@ -44,10 +55,12 @@ jobs:
         # 展開先が実在しないだけで、curator writer の allow には影響しない）。
         run: python3 tools/curate.py --repo . --agent central
       - name: validate (repo-only, gate before commit)
+        if: steps.guard.outputs.is_instance == 'true'
         # validate 失敗時はこの step で job が落ち、commit/push step に
         # 到達しない。生成物は runner 上に捨てられ repo は汚れない。
         run: python3 tools/validate.py --repo-only --repo . --agent central
       - name: commit and push (only if changed)
+        if: steps.guard.outputs.is_instance == 'true'
         run: |
           set -euo pipefail
           # curator writer の allow（ownership.yaml）配下だけを stage する。
