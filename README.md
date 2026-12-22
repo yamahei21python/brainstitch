@@ -36,6 +36,10 @@ truth）を git リポジトリで運用するためのコードとテンプレ�
   `config/code-pin.json` に記録します。実データパスには触れず、
   削除もせず、未commit変更がある対象は上書き前に中止します。
   `.github/workflows/` は schedule 発火を避けるため既定で取り込みません。
+  instance 側で先行改変したコードは
+  `config/code-import-excludes.txt`（1行1glob）に書くと取り込み対象から
+  外れます。上書き対象で instance 側の最終更新が公開側より新しい場合は
+  警告が出ます（`--strict` で中止）。
 - 旧来の export（private → public）は廃止方向です。
   `tools/export_public.py` は公開側の混入検査ツールとしてのみ残します
   （下記）。

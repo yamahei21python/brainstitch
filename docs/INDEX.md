@@ -31,17 +31,13 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 | `docs/INTEGRATION-2026-12-20.md`（非公開） | 統合で取り込んだもの・捨てたものの記録（実名を含むため公開ツリーには未同梱） |
 | `docs/IMPORT-CLEANUP-2026-12-20.md`（非公開） | import/ 整理で削除したファイルと移動先の記録（instance パスを含むため未同梱） |
 
-## 実施記録ルールの一本化案
+## 実施記録ルールの置き場
 
-現状、AI-activity-calendar への実施記録ルールが分散している。
+活動記録の原則と手順は次の分担で置く。使う記録先サービス・
+認証情報の置き場・再発行手順などの instance 固有値は
+instance 側文書で定義し、公開文書には書かない。
 
 - `AGENTS.md`: 「完了報告の前に 1 成果 1 件記録する」という原則
-- `rules/peer-agents.md`: 記録手順の詳細（専用カレンダー、編集 ID の置き場等）
+- `rules/peer-agents.md`: 記録手順の詳細（正本）
 - `docs/operations.md`: 未記録チェックの運用
-- `tools-registry/ai-activity-calendar.md`: 導入・記録手順
-
-一本化案: **手順の正本は `rules/peer-agents.md` の 1 箇所**とし、
-`AGENTS.md` は原則 1 行＋正本への参照、`docs/operations.md` と
-`tools-registry/ai-activity-calendar.md` は手順を複製せず正本を参照する形に
-寄せる。編集 ID の置き場・公開前提・private 指定の条件は正本にのみ書く。
-実施は各ファイル担当との調整の上で行う（本索引では案の提示に留める）。
+- `tools-registry/` の該当手順書: 導入手順（instance が使う場合）

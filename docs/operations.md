@@ -11,9 +11,13 @@ curator / sync_daemon / pull_watcher はすべて決定論スクリプトで、
 毎回の判断は不要。したがって **agent cron は使わない**。
 
 - curator（6h 毎）: **中央実行**（#48 フェーズ0）。
-  `.github/workflows/curator.yml` が6時間毎（cron `17 */6 * * *` UTC）に
+  private instance 側の `.github/workflows/curator.yml` が6時間毎
+  （cron `17 */6 * * *` UTC）に
   `tools/curate.py --repo . --agent central` を実行し、validate 通過後に
-  変更がある時だけ commit/push する。旧 curator-fallback workflow は
+  変更がある時だけ commit/push する。公開 repo 側の同名 workflow は
+  実データを持たないため schedule なし（手動実行のみ）で、
+  `.github/workflows` は import_code の既定除外なので両者は独立。
+  旧 curator-fallback workflow は
   本番化により役目終了。下の Hook supervisor 手順は移行期の記録であり、
   各 agent のローカル curator hook の実停止は各自の導入時に行う
   （`config/hooks.yaml` の `execution: central` が正本。導入した agent は
@@ -200,8 +204,9 @@ content-sync 方式にする（atomic rename も使わない）。
 
 ## 判断ログ（decisions/）
 
-各agentが当面は全判断を decisions/ に1件1ファイルで記録する（1ヶ月様子見後、範囲を絞る）
-（形式・手順は decisions/README.md）。curator が週1回、直近7日分を
+判断ログの記録範囲・期間・形式は instance 側で定義する
+（既定の置き場は decisions/、1件1ファイル。形式・手順は
+instance 側 decisions/README.md）。curator が週1回、直近7日分を
 situation 別に集約してルール化候補 Issue を起票する
 （`decisions_review_issue()`、tentative 週次と同方式、ISO週 dedupe、
 --publish 時のみ実起票）。承認された候補は AGENTS.md / rules/ へ昇格する。
@@ -225,8 +230,8 @@ situation 別に集約してルール化候補 Issue を起票する
   しても heal 経由では skip-protected になるだけで実同期は起きない。
   よって enabled: false のまま、night-sync の差分検知→agent 同期が正規経路。
   enabled 化は runtime がシェル書込を許可した場合のみ意味を持つ。
-- カレンダー記録漏れ検知: 当日の decisions/ 記録があるのに
-  AI-activity-calendar へ未記録（index で確認できない場合含む）なら
+- 活動記録漏れ検知: 当日の decisions/ 記録があるのに、instance側で
+  定義した活動記録先へ未記録（index で確認できない場合含む）なら
   agent を wake し、成果を1件記録させる。手続きだけの日は記録不要のため、
   wake された agent が成果の有無を判断して記録する。
 

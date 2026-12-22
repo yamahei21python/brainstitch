@@ -106,6 +106,8 @@ KNOWN_FALSE_POSITIVES = {
     "secret[password_assign] in skills/muse-xkit/tests/test_read_output.py",
     # 2026-12-20 tools-dist取込時確認: last30days配布物の変数代入・env名・
     # アルファベット定数・URLパス。実値でないことを目視確認済み。
+    # 公開ツリーに tools-dist/last30days は無い（正本は skills/last30days）。
+    # instance側に旧複製が残る間の誤検知防止として当面残す。
     "high-entropy string in tools-dist/last30days/references/comparison.md: LAST30DAYS_M…",
     "secret[password_assign] in tools-dist/last30days/scripts/evaluate_search_quality.py",
     "secret[password_assign] in tools-dist/last30days/scripts/last30days.py",
@@ -119,7 +121,7 @@ KNOWN_FALSE_POSITIVES = {
     "secret[password_assign] in tools-dist/last30days/scripts/lib/setup_wizard.py",
     "high-entropy string in tools-dist/last30days/scripts/lib/shortform_oss.py: ABCDEFGHIJKL…",
     "secret[password_assign] in tools-dist/last30days/scripts/test_device_auth.py",
-    # 2026-12-20 skills/last30days複製確認: 上記tools-dist版13ファイルと
+    # 2026-12-20 skills/last30days確認: 上記旧tools-dist版13ファイルと
     # バイト同一（cmp確認）。実値でないことを目視確認済み。
     "high-entropy string in skills/last30days/references/comparison.md: LAST30DAYS_M…",
     "secret[password_assign] in skills/last30days/scripts/evaluate_search_quality.py",

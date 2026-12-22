@@ -1,5 +1,10 @@
 // 入力検証と乖離照合の純粋関数。
 // status には hash とメタデータのみ。本文系キーは再帰的に拒否する。
+// さらに許可フィールドの allowlist 化により未知フィールドを拒否する
+// （本文系キー名を変えた持ち込みや、想定外データの蓄積を防ぐ）。
+// allowlist は生成側（tools/client_measure.py の build_status /
+// measure_local、tools/desired_state.py）の実フィールドに合わせる。
+// フィールド追加時は生成側とここを同時に更新すること。
 
 import { isAgentName, isSha256 } from "./auth.js";
 
@@ -33,10 +38,67 @@ function isNonEmptyString(v, max = 512) {
   return typeof v === "string" && v.length > 0 && v.length <= max;
 }
 
+function isPlainObject(v) {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** allowlist 外のキーがあれば "path.key" を、無ければ null を返す。 */
+function unknownKey(obj, allowed, path) {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) return `${path}.${key}`;
+  }
+  return null;
+}
+
+function isOptionalBool(v) {
+  return v === undefined || v === null || typeof v === "boolean";
+}
+
+function isOptionalString(v, max = 512) {
+  return v === undefined || v === null
+    || (typeof v === "string" && v.length <= max);
+}
+
+export const STATUS_FIELDS = new Set([
+  "schema", "agent", "reported_at", "desired_commit", "desired_source",
+  "conformance", "drifts", "measured", "client",
+]);
+export const DRIFT_FIELDS = new Set([
+  "kind", "target", "reason", "expected_sha256", "actual_sha256",
+]);
+export const MEASURED_FIELDS = new Set(["scripts", "core_files", "hooks"]);
+export const MEASURED_SCRIPT_FIELDS = new Set([
+  "path", "location", "exists", "sha256", "is_symlink",
+]);
+export const MEASURED_CORE_FIELDS = new Set([
+  "key", "method", "location", "exists", "sha256", "is_symlink",
+]);
+export const MEASURED_HOOK_FIELDS = new Set([
+  "id", "script_exists", "script_sha256", "registered", "poll_sec", "enabled",
+]);
+export const CLIENT_FIELDS = new Set(["version", "platform"]);
+export const DRIFT_PROPOSAL_FIELDS = new Set([
+  "agent", "kind", "target", "proposed_sha256", "reason",
+]);
+export const DESIRED_FIELDS = new Set([
+  "schema", "agent", "commit", "dirty", "generated_at",
+  "hooks", "core_files", "scripts",
+]);
+export const DESIRED_HOOK_FIELDS = new Set([
+  "id", "execution", "centralized", "poll_sec", "script", "script_path",
+  "script_sha256", "monitored_by_heartbeat", "wake_summary",
+]);
+export const DESIRED_CORE_FIELDS = new Set([
+  "key", "sha256", "method", "source", "enabled",
+]);
+export const DESIRED_SCRIPT_FIELDS = new Set(["path", "sha256"]);
+
 function validateDrifts(drifts) {
   if (!Array.isArray(drifts) || drifts.length > MAX_ITEMS) return "drifts invalid";
   for (const d of drifts) {
-    if (!d || typeof d !== "object") return "drifts[] invalid";
+    if (!isPlainObject(d)) return "drifts[] invalid";
+    const unknown = unknownKey(d, DRIFT_FIELDS, "$.drifts[]");
+    if (unknown) return `unknown field: ${unknown}`;
     if (!isNonEmptyString(d.kind, 64) || !isNonEmptyString(d.target, 512)) {
       return "drifts[].kind/target invalid";
     }
@@ -51,26 +113,57 @@ function validateDrifts(drifts) {
 }
 
 function validateMeasured(measured) {
-  if (!measured || typeof measured !== "object") return "measured missing";
+  if (!isPlainObject(measured)) return "measured missing";
+  const unknownMeasured = unknownKey(measured, MEASURED_FIELDS, "$.measured");
+  if (unknownMeasured) return `unknown field: ${unknownMeasured}`;
   for (const key of ["scripts", "core_files", "hooks"]) {
     if (!Array.isArray(measured[key]) || measured[key].length > MAX_ITEMS) {
       return `measured.${key} invalid`;
     }
   }
   for (const s of measured.scripts) {
-    if (!isNonEmptyString(s?.path)) return "measured.scripts[].path invalid";
+    if (!isPlainObject(s)) return "measured.scripts[] invalid";
+    const unknown = unknownKey(s, MEASURED_SCRIPT_FIELDS, "$.measured.scripts[]");
+    if (unknown) return `unknown field: ${unknown}`;
+    if (!isNonEmptyString(s.path)) return "measured.scripts[].path invalid";
+    if (!isOptionalString(s.location, 64)) {
+      return "measured.scripts[].location invalid";
+    }
+    if (!isOptionalBool(s.exists) || !isOptionalBool(s.is_symlink)) {
+      return "measured.scripts[].exists/is_symlink invalid";
+    }
     if (s.sha256 !== null && s.sha256 !== undefined && !isSha256(s.sha256)) {
       return "measured.scripts[].sha256 invalid";
     }
   }
   for (const c of measured.core_files) {
-    if (!isNonEmptyString(c?.key)) return "measured.core_files[].key invalid";
+    if (!isPlainObject(c)) return "measured.core_files[] invalid";
+    const unknown = unknownKey(c, MEASURED_CORE_FIELDS, "$.measured.core_files[]");
+    if (unknown) return `unknown field: ${unknown}`;
+    if (!isNonEmptyString(c.key)) return "measured.core_files[].key invalid";
+    if (!isOptionalString(c.method, 64) || !isOptionalString(c.location, 64)) {
+      return "measured.core_files[].method/location invalid";
+    }
+    if (!isOptionalBool(c.exists) || !isOptionalBool(c.is_symlink)) {
+      return "measured.core_files[].exists/is_symlink invalid";
+    }
     if (c.sha256 !== null && c.sha256 !== undefined && !isSha256(c.sha256)) {
       return "measured.core_files[].sha256 invalid";
     }
   }
   for (const h of measured.hooks) {
-    if (!isNonEmptyString(h?.id, 128)) return "measured.hooks[].id invalid";
+    if (!isPlainObject(h)) return "measured.hooks[] invalid";
+    const unknown = unknownKey(h, MEASURED_HOOK_FIELDS, "$.measured.hooks[]");
+    if (unknown) return `unknown field: ${unknown}`;
+    if (!isNonEmptyString(h.id, 128)) return "measured.hooks[].id invalid";
+    if (!isOptionalBool(h.script_exists) || !isOptionalBool(h.registered)
+        || !isOptionalBool(h.enabled)) {
+      return "measured.hooks[].script_exists/registered/enabled invalid";
+    }
+    if (h.poll_sec !== null && h.poll_sec !== undefined
+        && (!Number.isInteger(h.poll_sec) || h.poll_sec <= 0)) {
+      return "measured.hooks[].poll_sec invalid";
+    }
     if (h.script_sha256 !== null && h.script_sha256 !== undefined
         && !isSha256(h.script_sha256)) {
       return "measured.hooks[].script_sha256 invalid";
@@ -86,11 +179,25 @@ export function validateStatusPayload(payload) {
   }
   const forbidden = findForbiddenKey(payload);
   if (forbidden) return `forbidden key: ${forbidden}`;
+  const unknown = unknownKey(payload, STATUS_FIELDS, "$");
+  if (unknown) return `unknown field: ${unknown}`;
   if (payload.schema !== 1) return "schema must be 1";
   if (!isAgentName(payload.agent)) return "agent invalid";
   if (!isNonEmptyString(payload.reported_at, 64)) return "reported_at invalid";
   if (!isNonEmptyString(payload.desired_commit, 128)) return "desired_commit invalid";
+  if (!isOptionalString(payload.desired_source, 32)) {
+    return "desired_source invalid";
+  }
   if (!["ok", "drift"].includes(payload.conformance)) return "conformance invalid";
+  if (payload.client !== undefined) {
+    if (!isPlainObject(payload.client)) return "client invalid";
+    const unknownClient = unknownKey(payload.client, CLIENT_FIELDS, "$.client");
+    if (unknownClient) return `unknown field: ${unknownClient}`;
+    if (!isOptionalString(payload.client.version, 64)
+        || !isOptionalString(payload.client.platform, 64)) {
+      return "client.version/platform invalid";
+    }
+  }
   return validateDrifts(payload.drifts ?? []) ?? validateMeasured(payload.measured);
 }
 
@@ -101,6 +208,8 @@ export function validateDriftProposal(payload) {
   }
   const forbidden = findForbiddenKey(payload);
   if (forbidden) return `forbidden key: ${forbidden}`;
+  const unknown = unknownKey(payload, DRIFT_PROPOSAL_FIELDS, "$");
+  if (unknown) return `unknown field: ${unknown}`;
   if (!isAgentName(payload.agent)) return "agent invalid";
   if (!isNonEmptyString(payload.kind, 64)) return "kind invalid";
   if (!isNonEmptyString(payload.target, 512)) return "target invalid";
@@ -124,16 +233,32 @@ function isLegacyCoreKey(key) {
 
 /** desired JSON（schema:1、生成側は GHA）の最低限の形検証。 */
 export function validateDesired(desired) {
-  if (!desired || typeof desired !== "object") return "desired must be an object";
+  if (!isPlainObject(desired)) return "desired must be an object";
+  const unknown = unknownKey(desired, DESIRED_FIELDS, "$");
+  if (unknown) return `unknown field: ${unknown}`;
   if (![1, 2].includes(desired.schema)) return "desired.schema must be 1 or 2";
   if (!isAgentName(desired.agent)) return "desired.agent invalid";
   if (!isNonEmptyString(desired.commit, 128)) return "desired.commit invalid";
+  if (!isOptionalBool(desired.dirty)) return "desired.dirty invalid";
+  if (!isOptionalString(desired.generated_at, 64)) {
+    return "desired.generated_at invalid";
+  }
   for (const key of ["hooks", "core_files", "scripts"]) {
     if (!Array.isArray(desired[key])) return `desired.${key} must be a list`;
   }
   const seen = { hooks: new Set(), core_files: new Set(), scripts: new Set() };
   for (const hook of desired.hooks) {
-    if (!hook || typeof hook !== "object") return "desired.hooks[] invalid";
+    if (!isPlainObject(hook)) return "desired.hooks[] invalid";
+    const unknownHook = unknownKey(hook, DESIRED_HOOK_FIELDS, "$.hooks[]");
+    if (unknownHook) return `unknown field: ${unknownHook}`;
+    if (!isOptionalString(hook.execution, 32)
+        || !isOptionalBool(hook.centralized)
+        || !isOptionalString(hook.script)
+        || !isOptionalString(hook.script_path)
+        || !isOptionalBool(hook.monitored_by_heartbeat)
+        || !isOptionalString(hook.wake_summary)) {
+      return "desired.hooks[] optional field invalid";
+    }
     if (!isNonEmptyString(hook.id, 128)) return "desired.hooks[].id missing";
     if (seen.hooks.has(hook.id)) return `desired.hooks duplicate id: ${hook.id}`;
     seen.hooks.add(hook.id);
@@ -145,7 +270,12 @@ export function validateDesired(desired) {
     }
   }
   for (const core of desired.core_files) {
-    if (!core || typeof core !== "object") return "desired.core_files[] invalid";
+    if (!isPlainObject(core)) return "desired.core_files[] invalid";
+    const unknownCore = unknownKey(core, DESIRED_CORE_FIELDS, "$.core_files[]");
+    if (unknownCore) return `unknown field: ${unknownCore}`;
+    if (!isOptionalString(core.source) || !isOptionalBool(core.enabled)) {
+      return "desired.core_files[] optional field invalid";
+    }
     if (!isNonEmptyString(core.key)) return "desired.core_files[].key missing";
     if (isLegacyCoreKey(core.key)) {
       return `desired.core_files legacy key: ${core.key}`;
@@ -162,7 +292,10 @@ export function validateDesired(desired) {
     }
   }
   for (const script of desired.scripts) {
-    if (!script || typeof script !== "object") return "desired.scripts[] invalid";
+    if (!isPlainObject(script)) return "desired.scripts[] invalid";
+    const unknownScript = unknownKey(
+      script, DESIRED_SCRIPT_FIELDS, "$.scripts[]");
+    if (unknownScript) return `unknown field: ${unknownScript}`;
     if (!isNonEmptyString(script.path)) return "desired.scripts[].path missing";
     if (seen.scripts.has(script.path)) {
       return `desired.scripts duplicate path: ${script.path}`;

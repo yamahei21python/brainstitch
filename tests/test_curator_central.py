@@ -1,6 +1,7 @@
 """curator中央化（#48 フェーズ0）のテスト。
 
-- .github/workflows/curator.yml の本番仕様（schedule/権限/順序）
+- .github/workflows/curator.yml の仕様（トリガー/権限/順序。
+  公開側は schedule なし・手動のみ。定期実行は instance 側 workflow）
 - config/hooks.yaml の execution: central 検証（hooks_config）
 - curate.py の curator-status.json 実数記録
 """
@@ -32,12 +33,21 @@ class CuratorWorkflowTest(unittest.TestCase):
         self.text = path.read_text(encoding="utf-8")
         self.data = load_yaml(path)
 
-    def test_production_schedule_and_dispatch(self):
+    def test_dispatch_only_on_public_schedule_on_instance(self):
         self.assertEqual(self.data["name"], "curator")
         # pyyaml は `on:` を True キーとして読む
         triggers = self.data.get("on", self.data.get(True))
-        self.assertEqual(triggers["schedule"], [{"cron": "17 */6 * * *"}])
         self.assertIn("workflow_dispatch", triggers)
+        # 公開 repo はコード正本で実データを持たないため schedule を付けない
+        # （定期実行は private instance 側 workflow。workflows は
+        # import_code の既定除外なので両者は独立に保たれる）。
+        # instance では取り込み manifest（config/code-pin.json）がある。
+        is_instance = (REPO_ROOT / "config" / "code-pin.json").is_file()
+        if is_instance:
+            self.assertEqual(triggers["schedule"],
+                             [{"cron": "17 */6 * * *"}])
+        else:
+            self.assertNotIn("schedule", triggers)
 
     def test_minimal_permissions_and_concurrency(self):
         self.assertEqual(self.data["permissions"], {"contents": "write"})

@@ -99,7 +99,6 @@ writers:
       - "tools-dist/delegate-launch/**"
       - "tools-dist/heal-watch/**"
       - "tools-dist/hooks/**"
-      - "tools-dist/last30days/**"
       - "tools-dist/local-search/**"
   registry-maintainer:
     allow: ["tools-registry/**"]

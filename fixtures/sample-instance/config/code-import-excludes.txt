@@ -1,0 +1,5 @@
+# import_code.py の取り込み除外リスト（instance 側設定）。
+# 1行1glob、# はコメント。ここに書いたパスは公開コード取り込みで
+# 上書きされない。instance 側で先行改変した skill / tool がある場合に
+# そのパスを書く（例: skills/example-skill/**）。
+# config/ 配下なので、このファイル自体が取り込みで上書きされることはない。
