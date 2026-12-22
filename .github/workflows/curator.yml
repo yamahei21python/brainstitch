@@ -8,9 +8,6 @@ name: curator
 # 二重実行を避けるため、中央化を取り込んだ agent はローカル hook を止めること
 # （config/hooks.yaml の execution: central / docs/operations.md 参照）。
 on:
-  schedule:
-    # 6時間毎。毎時0分の混雑を避けて17分にずらす（UTC）。
-    - cron: "17 */6 * * *"
   workflow_dispatch:
 # 最小権限: curator 生成物の commit/push のみ。
 # issues 権限は付けない（tentative/decisions 週次 Issue 起票は
