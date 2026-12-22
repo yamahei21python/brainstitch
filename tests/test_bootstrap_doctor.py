@@ -29,6 +29,9 @@ class BootstrapDoctorTest(unittest.TestCase):
             self.assertTrue((target / "config" / "brain.yaml").is_file())
             self.assertTrue((target / "config" / "hosts.yaml").is_file())
             self.assertGreater(result["files"], 0)
+            # 旧サンプルfact（削除候補）は新規instanceへ伝播させない
+            self.assertEqual(
+                list(target.rglob("sample-fact-*.md")), [])
             diag = doctor.diagnose(target)
             errors = [r for r in diag["rows"] if r["level"] == "error"]
             self.assertEqual(errors, [], diag)

@@ -40,6 +40,11 @@ class TestOwnershipCoverage(unittest.TestCase):
             "agents/example-agent/AGENTS.overlay.md": "agent",
             "config/brain.yaml": "config-maintainer",
             "ownership.yaml": "config-maintainer",
+            "SOUL.md": "docs-maintainer",
+            # instance 側 data 系（公開repoには無いが writer は定義済み）
+            "memory/facts/example.md": "curator",
+            "index/example.md": "curator",
+            "decisions/example.md": "agent",
         }
         for path, expected in cases.items():
             self.assertEqual(writer_for_path(writers, path), expected,
@@ -61,6 +66,11 @@ class TestOwnershipCoverage(unittest.TestCase):
         # memory/ は curator 等の部分定義のため代表パスで確認する。
         writers = effective_ownership(REPO_ROOT, "example-agent")
         representatives = {
+            # instance 側にだけある data 系トップレベル
+            "agents": "agents/example-agent/AGENTS.overlay.md",
+            "decisions": "decisions/example.md",
+            "index": "index/example.md",
+            "memory": "memory/facts/example.md",
             "config": "config/brain.yaml",
             "connectors": "connectors/manifest.yaml",
             "docs": "docs/example.md",
@@ -79,7 +89,13 @@ class TestOwnershipCoverage(unittest.TestCase):
         top_dirs = {d.name for d in REPO_ROOT.iterdir()
                     if d.is_dir() and not d.name.startswith(".")
                     and d.name != "build"}
-        self.assertEqual(top_dirs, set(representatives))
+        # 未知のトップレベルが増えたら ownership 追加を強制する。
+        # data 系は instance にだけあるため、公開側では代表表に
+        # 余りが出ることを許容する（writer 定義自体は両方で検証）。
+        instance_only = {"agents", "decisions", "index", "memory"}
+        self.assertEqual(top_dirs - set(representatives), set())
+        self.assertLessEqual(set(representatives) - top_dirs,
+                             instance_only)
         for name, path in representatives.items():
             self.assertIsNotNone(writer_for_path(writers, path),
                                  f"{name}: {path}")

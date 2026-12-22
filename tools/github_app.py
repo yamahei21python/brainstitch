@@ -1,6 +1,9 @@
 """per-agent GitHub App 認証（DESIGN §5.9）。
 
 鍵は ~/.config/muse-brain/app-<agent>.pem（dir700/file600）。
+既存instanceの鍵ファイル名が異なる場合は環境変数
+MUSE_BRAIN_KEY_FILE で明示指定する（絶対パス、または
+~/.config/muse-brain/ からの相対名）。
 鍵が無い・cryptography が無い場合は dry-run に落ちる（実tokenを作らない）。
 token はメモリ内キャッシュのみ。鍵・token をログに出さない。
 """
@@ -24,6 +27,14 @@ def app_name_for(agent: str) -> str:
 
 
 def key_path(agent: str) -> Path:
+    # 明示指定が最優先。sanitize 等で既定名が変わっても既存の鍵を
+    # 指せるようにする（鍵が見つからないと dry-run に落ちるため）。
+    explicit = os.environ.get("MUSE_BRAIN_KEY_FILE")
+    if explicit:
+        path = Path(explicit).expanduser()
+        if path.is_absolute():
+            return path
+        return Path.home() / ".config" / "muse-brain" / path
     name = KEY_FILES.get(agent, f"app-{agent.lower()}.pem")
     return Path.home() / ".config" / "muse-brain" / name
 

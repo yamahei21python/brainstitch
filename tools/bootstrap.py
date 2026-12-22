@@ -21,7 +21,9 @@ from pathlib import Path
 IGNORE = shutil.ignore_patterns(
     ".git", "build", "dist", "__pycache__", "*.pyc", ".DS_Store",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "node_modules",
-    "*.egg-info", ".wrangler")
+    "*.egg-info", ".wrangler",
+    # 旧サンプルfact（ULID形式でない削除候補）を新規instanceへ伝播させない
+    "sample-fact-*.md")
 
 # サンプル instance のうち target ルートへ重ねるもの。
 # README.md 等の説明文書で public 側のファイルを上書きしない。

@@ -10,10 +10,10 @@ import json
 import sys
 from pathlib import Path
 
+# SOUL.md は repo 直下が正本（agent 個別には置かない）ため必須外。
 REQUIRED_FILES = (
     "AGENTS.overlay.md",
     "IDENTITY.md",
-    "SOUL.md",
     "TOOLS.md",
     "USER.md",
     "alignment/SUMMARY.source.md",

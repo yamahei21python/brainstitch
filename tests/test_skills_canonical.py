@@ -62,26 +62,52 @@ class TestSkillsCanonical(unittest.TestCase):
 
     def test_real_repo_measured_state(self):
         result = csd.check(REPO_ROOT)
-        self.assertEqual(result["skills_count"], 25)
+        # 固定値ではなく実測との整合を検証する（instance では
+        # instance 固有 skill が増えるため件数は変わる）。
+        actual = {d.name for d in (REPO_ROOT / "skills").iterdir()
+                  if d.is_dir()}
+        self.assertEqual(result["skills_count"], len(actual))
         self.assertEqual(result["skills_missing_skill_md"], [])
         self.assertEqual(result["skills_missing_skill_yaml"], [])
-        self.assertEqual(result["tools_dist_skills"], [])
-        self.assertEqual(result["undeclared_duplicate_groups"], [])
         self.assertEqual(result["declared_pairs"][0]["status"],
                          "identical")
-        # public には config/brain.yaml（instance 側）が無いため認可リストは空。
-        # skill.yaml 側の managed: true 表明がそのまま差分として報告される。
-        self.assertEqual(result["managed"]["only_in_skill_yaml"], [
-            "agent_liaison_email", "ambiguous_question_disambiguation",
-            "claim_source_verification", "delegated_acceptance_verification",
-            "free_tier_quota_budgeting", "live_status_verification",
-            "local_transit_in_trip", "paste_ready_agent_handoff",
-            "resumable_save_design", "timetable_first_local_transit"])
         self.assertEqual(result["managed"]["only_in_brain"], [])
-        self.assertEqual(csd.main(["--repo", str(REPO_ROOT)]), 0)
-        self.assertEqual(
-            csd.main(["--repo", str(REPO_ROOT), "--strict-managed"]), 1)
-
+        # private instance 判定: config/brain.yaml（認可リスト正本）の有無
+        is_instance = (REPO_ROOT / "config" / "brain.yaml").is_file()
+        if not is_instance:
+            # 公開repoの実測固定値（回帰検出用）
+            self.assertEqual(result["skills_count"], 25)
+            self.assertEqual(result["tools_dist_skills"], [])
+            self.assertEqual(result["undeclared_duplicate_groups"], [])
+            # config/brain.yaml が無いため認可リストは空。skill.yaml 側の
+            # managed: true 表明がそのまま差分として報告される。
+            self.assertEqual(result["managed"]["only_in_skill_yaml"], [
+                "agent_liaison_email", "ambiguous_question_disambiguation",
+                "claim_source_verification",
+                "delegated_acceptance_verification",
+                "free_tier_quota_budgeting", "live_status_verification",
+                "local_transit_in_trip", "paste_ready_agent_handoff",
+                "resumable_save_design", "timetable_first_local_transit"])
+            self.assertEqual(csd.main(["--repo", str(REPO_ROOT)]), 0)
+            self.assertEqual(
+                csd.main(["--repo", str(REPO_ROOT), "--strict-managed"]), 1)
+        else:
+            # instance: 認可リストは brain.yaml が正本。skill.yaml 表明が
+            # 認可を超える分は報告のみ（勝手に認可を広げない）。
+            self.assertLessEqual(
+                set(result["managed"]["brain_managed"]),
+                set(result["managed"]["skill_yaml_managed_true"]))
+            # 未宣言重複は既知の2種のみ許容する:
+            # skills 内の同一LICENSE、削除候補 tools-dist/last30days
+            # との複製。それ以外の重複が増えたら回帰として落とす。
+            for group in result["undeclared_duplicate_groups"]:
+                prefixes = {path.split("/")[0] for path in group}
+                if prefixes == {"skills"}:
+                    continue
+                self.assertTrue(
+                    all(path.startswith("skills/")
+                        or path.startswith("tools-dist/last30days/")
+                        for path in group), group)
 
 if __name__ == "__main__":
     unittest.main()
