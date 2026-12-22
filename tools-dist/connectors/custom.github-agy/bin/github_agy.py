@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """custom.github-agy helper: hand the repo-scoped GitHub PAT to Google's
 managed-agent Credentials API so Antigravity can clone the private repo
-example-user21python/defi-wallet-analyzer, without the token ever appearing in
+example-user/defi-wallet-analyzer, without the token ever appearing in
 this file, in chat, or inside the sandbox.
 
 How it works:

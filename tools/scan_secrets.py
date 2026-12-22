@@ -3,10 +3,18 @@
 - token プレフィックス等: 全追跡テキスト（build/ 除く）
 - 高エントロピー: 型付き YAML の ID/hash フィールドを除外し free-text のみ
 - email/電話/カード/長数字ID: PII フィールドのみ（CONNECTOR.md・skills・docs は例外）
+
+instance 固有の許可値はコードに書かず、instance 側 config で持つ
+（config/ は実データ正本であり、コード取り込みで上書きされない）:
+- config/allowed-emails.txt: PII 検査で許可するメール（1行1件、# はコメント）
+- config/scan-known-false-positives.txt: 目視確認済みの誤検知
+  （エラー文字列そのまま、1行1件、# はコメント）
+環境変数 BRAINSTITCH_ALLOWED_EMAILS（カンマ区切り）でも許可メールを足せる。
 """
 from __future__ import annotations
 
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -147,10 +155,33 @@ def _is_pii_target(rel: str) -> bool:
             or "/memory/archive/" in rel)
 
 
+def _instance_lines(repo: Path, name: str) -> list[str]:
+    """instance 側 config の行リスト（コメント・空行除く）。無ければ空。"""
+    path = repo / "config" / name
+    if not path.is_file():
+        return []
+    return [line.strip() for line in
+            path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")]
+
+
+def allowed_emails(repo: Path) -> list[str]:
+    """許可メール: instance config + 環境変数。"""
+    emails = _instance_lines(repo, "allowed-emails.txt")
+    emails += [a.strip() for a in
+               os.environ.get("BRAINSTITCH_ALLOWED_EMAILS", "").split(",")
+               if a.strip()]
+    return emails
+
+
 def scan_repo(repo: Path) -> list[str]:
     """repo 全体を走査し、違反メッセージ一覧を返す（秘密の値自体は含めない）。"""
     errors: list[str] = []
     rules = load_redact_rules(repo)
+    allowed_email_res = [re.escape(a) for a in allowed_emails(repo)]
+    # ドメイン単位の許可（@domain 形式の行）はそのドメイン全体を許可する
+    domain_res = [r"[A-Za-z0-9._%+-]+" + re.escape(a)
+                  for a in allowed_emails(repo) if a.startswith("@")]
     for path in sorted(repo.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
@@ -194,10 +225,11 @@ def scan_repo(repo: Path) -> list[str]:
             for typ, pat in rules:
                 texts = pii_texts
                 if typ == "email":
-                    # 専用アカウント/Muse Mail は本人決定でそのまま入れる
-                    texts = [re.sub(r"[A-Za-z0-9._%+-]+@muse\.ai|"
-                                    r"kenta\.sato\.muse@gmail\.com",
-                                    "", t) for t in texts]
+                    # 許可メールは instance config / 環境変数で指定する
+                    # （実アドレスをコードに書かない）
+                    allowed = domain_res + allowed_email_res
+                    if allowed:
+                        texts = [re.sub("|".join(allowed), "", t) for t in texts]
                 if typ == "card":
                     # 連番ID等の誤検知を除く: Luhn 合格のみカードとみなす
                     def _luhn(digits: str) -> bool:
@@ -215,7 +247,9 @@ def scan_repo(repo: Path) -> list[str]:
                     hit = any(pat.search(t) for t in texts)
                 if hit:
                     errors.append(f"pii[{typ}] in {rel} (redact 必須)")
-    return [e for e in errors if e not in KNOWN_FALSE_POSITIVES]
+    known = KNOWN_FALSE_POSITIVES | set(
+        _instance_lines(repo, "scan-known-false-positives.txt"))
+    return [e for e in errors if e not in known]
 
 
 def main(argv=None) -> int:

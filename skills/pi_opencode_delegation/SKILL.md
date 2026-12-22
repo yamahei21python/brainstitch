@@ -1,6 +1,6 @@
 # Pi opencode Delegation（ラズパイ無料opencode委託）
 
-Delegate work to **opencode on the user's Raspberry Pi 4** (Pi-example-user21),
+Delegate work to **opencode on the user's Raspberry Pi 4** (<pi-host>),
 using the free model `opencode/deepseek-v4.1-flash-free`. No provider
 login, no cost. Use for implementation drafts, research notes, and
 shell work that should run on the Pi itself (Xperia/povo environment,
@@ -11,13 +11,13 @@ Verified by experiment 2026-12-20 (see 実測 below).
 
 ## Connection
 
-- Pi: Tailscale `100.108.36.15`, user `example-user21`, passwordless sudo.
+- Pi: Tailscale `<tailnet-ip>`, user `<user>`.
 - SSH from the VM must go through the connect proxy:
 
 ```sh
 ssh -o ConnectTimeout=20 \
   -o ProxyCommand="/home/<user>/workspace/bin/ssh-connect-proxy.py %h %p" \
-  -i ~/.ssh/id_ed25519 example-user21@100.108.36.15 '<command>'
+  -i ~/.ssh/id_ed25519 <user>@<tailnet-ip> '<command>'
 ```
 
 - opencode binary: `~/.opencode/bin/opencode` (v2.6.5). **Not on PATH**

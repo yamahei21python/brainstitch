@@ -25,11 +25,15 @@
 
 ## OSS の形（データは他で作ってね方式）
 
-- public repo: コード・テンプレートのみ。`tools/export_public.py` が
-  allowlist 方式で公開用ツリーを生成し、個人情報検査に 1 件でも当たれば止まる。
+- public repo: コード・テンプレートのみ。**コード正本**であり、コード変更は
+  ここへ直接 commit する。`tools/export_public.py` は公開側の混入検査
+  ツールとしてのみ残す（allowlist＋個人情報検査、1 件でも当たれば止まる）。
+  旧 export（private → public）は廃止方向。
 - 実データは利用者各自の private instance で作る（`fixtures/sample-instance/`
-  が最小サンプル）。
-- ライセンス（#63）と公開名（#71）は未決。LICENSE は未同梱。
+  が最小サンプル）。**実データ正本**は instance 側で、公開側コードは
+  `tools/import_code.py` の pin 付き取り込みで反映する
+  （取り込み元 commit と hash は instance の `config/code-pin.json`）。
+- ライセンスは Apache-2.0（LICENSE 同梱）、公開名は brainstitch で確定済み。
 
 ## AI 非依存の原則
 

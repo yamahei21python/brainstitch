@@ -18,6 +18,28 @@ truth）を git リポジトリで運用するためのコードとテンプレ�
 
 秘密（鍵・token・パスワード）は public にも private instance にも書きません。
 
+## 正本の分担
+
+コードとデータで正本を分けます。両方に同じファイルがあっても、
+どちらが正かはパスで決まります。
+
+- **公開 repo（ここ）= コード正本**: `tools/`、`workers/`、`tests/`、
+  `templates/`、`fixtures/`、汎用の `docs/`・`rules/`・`skills/`・
+  `connectors/`・`tools-dist/`。コード変更はここへ直接 commit します。
+- **private instance = 実データ正本**: `memory/`、`agents/`、`config/`、
+  `index/`、`decisions/`、instance 固有文書（構成記録等）、
+  `ownership.yaml`・`AGENTS.md`・`tools-registry/` のような
+  instance 値を持つファイル。実データが公開側へ出る経路は作りません。
+- instance は公開側コードを **pin 付き取り込み**で使います:
+  `tools/import_code.py` が指定 commit のコードパスだけを instance へ
+  コピーし、取り込み元 commit と各ファイルの hash を
+  `config/code-pin.json` に記録します。実データパスには触れず、
+  削除もせず、未commit変更がある対象は上書き前に中止します。
+  `.github/workflows/` は schedule 発火を避けるため既定で取り込みません。
+- 旧来の export（private → public）は廃止方向です。
+  `tools/export_public.py` は公開側の混入検査ツールとしてのみ残します
+  （下記）。
+
 ## 導入手順
 
 1. このリポジトリを fork する（または clone する）。
@@ -28,20 +50,29 @@ truth）を git リポジトリで運用するためのコードとテンプレ�
    （fresh-clone からなら `python3 tools/bootstrap.py --target <instance> --init-git` で
    コードとサンプルをまとめて作れる。同期 API を使う場合の手順は
    `docs/sync-operations.md` を参照。）
-4. instance 側で agent の記憶・設定を育てる。コード側の更新は fork から
-   取り込む。
-5. コード側へ変更を公開したい場合は、instance から直接出さず、
-   export スクリプトで検査を通したものだけを出す（下記）。
+4. instance 側で agent の記憶・設定を育てる。コード側の更新は
+   pin 付き取り込みで反映する（初回は公開 clone 側から実行）。
 
-## 公開用 export
+   ```sh
+   python3 <public>/tools/import_code.py --source <public> --target <instance> --dry-run
+   python3 <public>/tools/import_code.py --source <public> --target <instance>
+   python3 tools/import_code.py --target . --check   # 取り込み済みコードの改変検知
+   ```
 
-private 側から公開ツリーを作る場合は allowlist 方式の export を使います。
-既定では何も出さず、許可したパスだけを対象にし、個人情報・秘密パターンを
-1 件でも検出したら失敗して出力先を作りません。
+5. コード変更は公開 repo へ直接 commit する。instance 側でコードを
+   直した場合は、公開側へ移してから取り込み直す（instance 側の
+   コード改変は `--check` で検知できる）。
+
+## 混入検査（旧 export）
+
+`tools/export_public.py` は、もともと private 側から公開ツリーを作る
+export でしたが、正本分担の確定に伴い**検査ツールとしてのみ**残します。
+公開側へ直接 commit する前に、コードパスへ個人情報・秘密が
+混入していないかを allowlist＋パターン検査で確認する用途です。
+1 件でも検出したら失敗します。
 
 ```sh
 python tools/export_public.py --repo . --dry-run        # 対象と検査結果だけ表示
-python tools/export_public.py --repo . --out ../public  # 検査 clean のときだけ書く
 ```
 
 ## 構成

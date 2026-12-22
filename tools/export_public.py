@@ -1,4 +1,10 @@
-"""公開用 export（#61）: allowlist 方式 + 個人情報検査。
+"""公開側の混入検査（旧・公開用 export #61）: allowlist 方式 + 個人情報検査。
+
+位置づけ: 正本分担の確定（公開 = コード正本、private instance =
+実データ正本）により、export（private -> public）は廃止方向。
+本ツールは公開側へ直接 commit する前の混入検査としてのみ使う。
+ALLOWLIST はコードパスの定義として tools/import_code.py も参照する。
+--out によるツリー生成は移行期の互換として残すが、新規利用はしない。
 
 方針:
 - 既定では何も出さない。ALLOWLIST に明示したパスだけを対象にする。
@@ -18,6 +24,8 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import ipaddress
+import struct
 import re
 import shutil
 import sys
@@ -107,6 +115,15 @@ _PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
         r"\s*[:=]\s*['\"]?\d{4,}")),
     # 日本の電話番号らしい形
     ("phone", re.compile(r"\b0\d{1,4}-\d{1,4}-\d{3,4}\b")),
+    # 正規表現エスケープ形メール（sanitize の置換をすり抜ける形）
+    ("escaped_email", re.compile(
+        r"[A-Za-z0-9._%+-]+(?:\\@|@)[A-Za-z0-9-]+(?:\\\.[A-Za-z0-9-]+)+"
+        r"|[A-Za-z0-9_%+-]+(?:\\\.[A-Za-z0-9_%+-]+)+(?:\\@|@)")),
+    # sanitize の部分置換で残る残骸（example-user + 数字/英字の接尾辞）
+    ("sanitize_residue", re.compile(r"example-user\d")),
+    # SSH 許可ユーザー等の実ユーザー名形（プレースホルダは除外）
+    ("username_form", re.compile(
+        r"AllowUsers\s+(?![<${])[A-Za-z0-9._-]+")),
 )
 
 
@@ -140,13 +157,85 @@ class Finding:
 # 第三者同梱物: 定数・例示に対する誤検知カテゴリのみ免除する。
 # 実名・メール・ホームパスは変換で除去し、免除しない。
 _THIRD_PARTY_PREFIXES = ("skills/last30days/", "skills/imozuru/", "skills/muse-xkit/", "tools-dist/connectors/")
+# 第三者同梱物の定数・例示に対する誤検知カテゴリのみ免除する。
+# secret 系は免除しない（実 token が混ざれば fail する）。
 _THIRD_PARTY_EXEMPT = {"long_numeric_id", "phone", "labeled_id"}
+# 個別ファイル＋カテゴリの明示 allowlist（理由必須）。
+_FILE_ALLOWLIST: tuple[tuple[str, str, str], ...] = (
+    ("skills/muse-xkit/tests/test_guards.py", "tailnet_ip",
+     "SSRF ガードのテスト用フィクスチャIP"),
+    ("skills/last30days/scripts/lib/vendor/bird-search/lib/twitter-client-base.js",
+     "secret[bearer]", "第三者同梱物の公開 Web クライアント用 Bearer 定数"),
+    ("skills/muse-xkit/tests/test_read_output.py", "secret[password_assign]",
+     "URL 秘匿化テストのダミー値"),
+    ("skills/muse-xkit/tests/test_keenable_leg.py", "secret[password_assign]",
+     "テスト用ダミー値"),
+    ("skills/last30days/scripts/test_device_auth.py", "secret[password_assign]",
+     "テスト用ダミー値"),
+    ("tests/test_adoption.py", "sanitize_residue",
+     "混入を禁止するガード用パターン自体"),
+)
 _BINARY_EXTS = {".png", ".webp", ".jpg", ".jpeg", ".gif", ".ico"}
+# sanitize 前に検査し、検出したら置換せず fail させるカテゴリ。
+# （メール・実名・ホームパス等の sanitize 対象は従来通り置換可）
+_PRE_SCAN_FAIL = {"escaped_email", "sanitize_residue", "username_form",
+                  "tailnet_ip", "ipv4_public"}
+_IPV4_CANDIDATE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+# 個人情報でない既知アドレス: クラウドメタデータの公開定数とネットワーク基底。
+_KNOWN_NON_PERSONAL_IPS = {"100.100.100.200", "100.64.0.0"}
+
+
+def _ip_findings(rel_path: str, text: str) -> list[Finding]:
+    """tailnet 帯 (100.64.0.0/10) と公開 IPv4 を検出する。
+
+    ループバック・私設・文書用 (TEST-NET)・リンクローカル・予約帯と
+    User-Agent のバージョン番号 (Chrome/x.y.z.w) は許容する。
+    """
+    findings: list[Finding] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for m in _IPV4_CANDIDATE.finditer(line):
+            raw = m.group(0)
+            try:
+                ip = ipaddress.ip_address(raw)
+            except ValueError:
+                continue
+            if raw in _KNOWN_NON_PERSONAL_IPS:
+                continue
+            if line[max(0, m.start() - 7):m.start()] == "Chrome/":
+                continue  # バージョン番号
+            if ip in _CGNAT:
+                findings.append(Finding(rel_path, "tailnet_ip", lineno))
+            elif ip.is_global:
+                findings.append(Finding(rel_path, "ipv4_public", lineno))
+    return findings
+
+
+def _is_code_expression(line: str, m: re.Match) -> bool:
+    """password_assign の値が文字列リテラルでなくコード式なら誤検知。
+
+    例: 環境変数から取得した値や変数参照を渡す形。
+    クォート付きリテラルは実値として扱う。
+    """
+    value = m.group(0).split("=", 1)[-1].split(":", 1)[-1].strip()
+    value = value.rstrip("),;]}")
+    if "{" in value:  # f-string 補間など、リテラルでない
+        return True
+    if value[:1] in ("'", '"'):
+        return False
+    return bool(re.search(r"[(.]", value)) or bool(
+        re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value))
+
+
+def _allowlisted(rel_path: str, category: str) -> bool:
+    return any(rel_path == path and category == cat
+               for path, cat, _reason in _FILE_ALLOWLIST)
 
 def sanitize(rel_path: str, text: str) -> str:
     """公開ツリー向け変換: メール・実名・実ホームパスをプレースホルダ化。"""
     text = _PATTERNS[1][1].sub("user@example.com", text)
-    text = _REAL_NAME.sub("example-user", text)
+    text = re.sub(_REAL_NAME.pattern + r"[A-Za-z0-9]*", "example-user",
+                  text, flags=re.IGNORECASE)
     text = re.sub(r"/(home|Users)/[A-Za-z0-9._-]+", r"/\1/<user>", text)
     if rel_path.endswith(".md"):
         text = re.sub(r"\b\d{9,}\b", "<id>", text)
@@ -159,15 +248,72 @@ def scan_text(rel_path: str, text: str) -> list[Finding]:
     """相対パス文字列と本文を検査する。検出値は返さない。"""
     findings: list[Finding] = []
     for category, pat in ALL_PATTERNS:
+        if _allowlisted(rel_path, category):
+            continue
         if rel_path.startswith(_THIRD_PARTY_PREFIXES) and (
-                category in _THIRD_PARTY_EXEMPT or category.startswith("secret[")):
+                category in _THIRD_PARTY_EXEMPT):
             continue
         if pat.search(rel_path):
             findings.append(Finding(rel_path, category, 0))
         for lineno, line in enumerate(text.splitlines(), start=1):
-            if pat.search(line):
+            for m in pat.finditer(line):
+                if category == "secret[password_assign]" and \
+                        _is_code_expression(line, m):
+                    continue
                 findings.append(Finding(rel_path, category, lineno))
+                break
+    findings.extend(f for f in _ip_findings(rel_path, text)
+                    if not _allowlisted(rel_path, f.category))
     return findings
+
+
+def _image_metadata_findings(rel_path: str, data: bytes) -> list[Finding]:
+    """画像の EXIF/テキスト系メタデータチャンクを検査する。
+
+    PNG: tEXt/iTXt/zTXt/eXIf、JPEG: APP1 (Exif/XMP)、
+    WebP: EXIF/XMP チャンク、GIF: コメント拡張。
+    形式を判定できないバイナリは検査不能として fail 扱いにする。
+    """
+    def hit() -> list[Finding]:
+        return [Finding(rel_path, "image_metadata", 0)]
+
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        i = 8
+        while i + 8 <= len(data):
+            length = struct.unpack(">I", data[i:i + 4])[0]
+            typ = data[i + 4:i + 8]
+            if typ in (b"tEXt", b"iTXt", b"zTXt", b"eXIf"):
+                return hit()
+            i += 12 + length
+        return []
+    if data[:2] == b"\xff\xd8":  # JPEG
+        i = 2
+        while i + 4 <= len(data) and data[i] == 0xFF:
+            marker = data[i + 1]
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                i += 2
+                continue
+            length = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if marker == 0xE1:  # APP1: Exif / XMP
+                return hit()
+            if marker == 0xDA:  # SOS 以降は画像データ
+                break
+            i += 2 + length
+        return []
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        i = 12
+        while i + 8 <= len(data):
+            typ = data[i:i + 4]
+            length = struct.unpack("<I", data[i + 4:i + 8])[0]
+            if typ in (b"EXIF", b"XMP "):
+                return hit()
+            i += 8 + length + (length % 2)
+        return []
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return hit() if b"\x21\xfe" in data else []
+    if data[:4] == b"\x00\x00\x01\x00":  # ICO: メタデータ領域なし
+        return []
+    return [Finding(rel_path, "image_uninspectable", 0)]
 
 
 def _matches(rel: str, pattern: str) -> bool:
@@ -205,13 +351,26 @@ def inspect(repo: Path, rel_paths: list[Path]) -> list[Finding]:
             continue
         if path.suffix.lower() in _BINARY_EXTS:
             findings.extend(scan_text(rel_s, ""))
+            try:
+                findings.extend(
+                    _image_metadata_findings(rel_s, path.read_bytes()))
+            except OSError:
+                findings.append(Finding(rel_s, "unreadable_or_binary", 0))
             continue
         try:
             text = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             findings.append(Finding(rel_s, "unreadable_or_binary", 0))
             continue
-        findings.extend(scan_text(rel_s, sanitize(rel_s, text)))
+        # sanitize 前検査: secret と置換漏れ形は「置換して出す」でなく fail。
+        pre = [f for f in scan_text(rel_s, text)
+               if f.category.startswith("secret[")
+               or f.category in _PRE_SCAN_FAIL]
+        post = scan_text(rel_s, sanitize(rel_s, text))
+        seen = {(f.category, f.line) for f in pre}
+        findings.extend(pre)
+        findings.extend(f for f in post
+                        if (f.category, f.line) not in seen)
     return findings
 
 

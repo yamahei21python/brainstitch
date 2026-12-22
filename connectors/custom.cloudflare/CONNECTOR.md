@@ -67,7 +67,7 @@ PUT /accounts/b5bd202c1b736c3a09527babe2f6307c/workers/scripts/estama-r2
 
 - The deploy returned 200 with success true. The settings read then showed the `DB` binding to `estama-tracker`.
 
-- The gateway code lives in the estama-tracker repo at `cloudflare/gateway-worker.js`. An unauthenticated request to `https://estama-r2.example-user21python.workers.dev/` returns 401, because the Worker fails closed while its `GATEWAY_TOKEN` secret is unset.
+- The gateway code lives in the estama-tracker repo at `cloudflare/gateway-worker.js`. An unauthenticated request to `https://estama-r2.example-user.workers.dev/` returns 401, because the Worker fails closed while its `GATEWAY_TOKEN` secret is unset.
 
 ## Recover from errors
 

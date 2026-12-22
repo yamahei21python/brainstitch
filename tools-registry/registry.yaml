@@ -307,7 +307,7 @@ tools:
     doc: ai-activity-calendar.md
     presence:
       - ~/workspace/muse-activity-calendar
-    install_cmd: "public repo example-user21python/AI-activity-calendar を clone（ai-activity-calendar.md）"
+    install_cmd: "public repo example-user/AI-activity-calendar を clone（ai-activity-calendar.md）"
     verify_cmd: "test -d ~/workspace/muse-activity-calendar"
     secrets: local-file
     depends_on: []
