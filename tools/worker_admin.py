@@ -10,6 +10,7 @@
   worker_admin.py list
   worker_admin.py revoke --agent example-agent
   worker_admin.py summary [--stale-sec 3600]
+  worker_admin.py events [--limit 50]
 共通: --api-base URL / --token-file PATH（既定 env MUSE_BRAIN_API_BASE /
 MUSE_BRAIN_ADMIN_TOKEN_FILE / ~/.config/brainstitch/admin.token）
 """
@@ -161,6 +162,9 @@ def main(argv=None) -> int:
     p_summary.add_argument("--fail-on-problems", action="store_true",
                            help="drift/unknown/stale があれば exit 1")
 
+    p_events = sub.add_parser("events", help="admin 操作の監査ログ")
+    p_events.add_argument("--limit", type=int, default=50)
+
     args = ap.parse_args(argv)
     try:
         token = load_token(args.token_file)
@@ -174,6 +178,11 @@ def main(argv=None) -> int:
             q = urllib.parse.urlencode({"agent": args.agent})
             out = api_request(args.api_base, "DELETE",
                               f"/v1/admin/agents?{q}", token,
+                              timeout=args.timeout)
+        elif args.cmd == "events":
+            q = urllib.parse.urlencode({"limit": args.limit})
+            out = api_request(args.api_base, "GET",
+                              f"/v1/admin/events?{q}", token,
                               timeout=args.timeout)
         else:
             out = summary(args.api_base, token, stale_sec=args.stale_sec,

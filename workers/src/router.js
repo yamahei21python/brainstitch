@@ -10,6 +10,7 @@
 //   POST /v1/admin/agents                 admin（token 発行・rotate。平文は応答で1回だけ）
 //   DELETE /v1/admin/agents?agent=X       admin（無効化）
 //   GET  /v1/admin/summary                admin（agent 別の最新 conformance 集計）
+//   GET  /v1/admin/events?limit=N         admin（admin 操作の監査ログ）
 //
 // 認証: agent 別 Bearer トークン。保存・照合は sha256 hash のみ。
 // admin は env ADMIN_TOKEN_SHA256（secret、hash のみ）と照合する。
@@ -48,9 +49,13 @@ export function createHandler({
 }) {
   async function verifySignature(request, url, rawBody, token) {
     const tsHeader = request.headers.get("x-brain-timestamp");
+    const nonce = request.headers.get("x-brain-nonce") || "";
     const sigHeader = request.headers.get("x-brain-signature") || "";
     if (!tsHeader || !/^\d+$/.test(tsHeader)) {
       throw new HttpError(401, "missing request timestamp");
+    }
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) {
+      throw new HttpError(401, "missing or invalid request nonce");
     }
     const ts = Number.parseInt(tsHeader, 10);
     const nowSec = Math.floor(now().getTime() / 1000);
@@ -59,11 +64,13 @@ export function createHandler({
     }
     const match = /^sha256=([0-9a-f]{64})$/.exec(sigHeader.trim());
     if (!match) throw new HttpError(401, "invalid signature");
-    const message = `${ts}\n${request.method}\n${url.pathname}${url.search}\n${rawBody}`;
+    const message = `${ts}\n${nonce}\n${request.method}\n${url.pathname}${url.search}\n${rawBody}`;
     const expected = await hmacSha256Hex(token, message);
     if (!timingSafeEqualHex(expected, match[1])) {
       throw new HttpError(401, "invalid signature");
     }
+    const fresh = await store.consumeNonce(nonce, nowSec, signatureWindowSec * 2);
+    if (!fresh) throw new HttpError(401, "replayed request");
   }
 
   async function authenticate(request, url, rawBody) {
@@ -126,6 +133,9 @@ export function createHandler({
       payload,
     });
     await store.insertDriftEvents(id, payload.agent, receivedAt, payload.drifts ?? []);
+    if (store.touchAgentActivity) {
+      await store.touchAgentActivity(payload.agent, receivedAt);
+    }
     return { ok: true, id, agent: payload.agent, conformance: payload.conformance,
              received_at: receivedAt };
   }
@@ -164,14 +174,18 @@ export function createHandler({
     const problem = validateDriftProposal(payload);
     if (problem) throw new HttpError(400, problem);
     if (!canAccess(auth, payload.agent)) throw new HttpError(403, "forbidden");
+    const createdAt = now().toISOString();
     const id = await store.insertDriftProposal({
       agent: payload.agent,
-      created_at: now().toISOString(),
+      created_at: createdAt,
       kind: payload.kind,
       target: payload.target,
       proposed_sha256: payload.proposed_sha256 ?? null,
       reason: payload.reason ?? null,
     });
+    if (store.touchAgentActivity) {
+      await store.touchAgentActivity(payload.agent, createdAt);
+    }
     return { ok: true, id, state: "open" };
   }
 
@@ -188,7 +202,7 @@ export function createHandler({
 
       const known = [
         "/v1/desired", "/v1/status", "/v1/drift-proposal", "/mcp",
-        "/v1/admin/agents", "/v1/admin/summary",
+        "/v1/admin/agents", "/v1/admin/summary", "/v1/admin/events",
       ];
       if (!known.includes(path)) return json(404, { error: "not found" });
 
@@ -219,6 +233,10 @@ export function createHandler({
           const token = randomToken();
           const createdAt = now().toISOString();
           await store.upsertAgent(payload.agent, await sha256Hex(token), createdAt);
+          if (store.insertAdminEvent) {
+            await store.insertAdminEvent(
+              "token_issue_or_rotate", "admin", payload.agent, createdAt);
+          }
           // 平文トークンはこの応答でのみ返す（保存・ログ出力しない）。
           return json(201, {
             ok: true, agent: payload.agent, token, created_at: createdAt,
@@ -229,6 +247,10 @@ export function createHandler({
           if (!isAgentName(agent)) throw new HttpError(400, "agent invalid");
           const done = await store.disableAgent(agent);
           if (!done) throw new HttpError(404, "agent not found");
+          if (store.insertAdminEvent) {
+            await store.insertAdminEvent(
+              "token_disable", "admin", agent, now().toISOString());
+          }
           return json(200, { ok: true, agent, disabled: true });
         }
         return json(405, { error: "method not allowed" });
@@ -239,10 +261,11 @@ export function createHandler({
           return json(405, { error: "method not allowed" });
         }
         if (auth.role !== "admin") return json(403, { error: "forbidden" });
+        const nowSec = Math.floor(now().getTime() / 1000);
         if (store.pruneRateLimits) {
-          await store.pruneRateLimits(
-            Math.floor(now().getTime() / 1000) - 3600);
+          await store.pruneRateLimits(nowSec - 3600);
         }
+        if (store.pruneNonces) await store.pruneNonces(nowSec);
         const agents = await store.listAgents();
         const rows = [];
         for (const a of agents) {
@@ -256,9 +279,19 @@ export function createHandler({
             reported_at: latest?.reported_at ?? null,
             received_at: latest?.received_at ?? null,
             drift_count: latest?.payload?.drifts?.length ?? 0,
+            last_used_at: a.last_used_at ?? null,
           });
         }
         return json(200, { agents: rows });
+      }
+
+      if (path === "/v1/admin/events") {
+        if (request.method !== "GET") {
+          return json(405, { error: "method not allowed" });
+        }
+        if (auth.role !== "admin") return json(403, { error: "forbidden" });
+        const limit = clampLimit(url.searchParams.get("limit"), 50);
+        return json(200, { events: await store.listAdminEvents(limit) });
       }
 
       if (path === "/v1/desired") {

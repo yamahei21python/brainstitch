@@ -322,6 +322,7 @@ test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async (
   const testMuse = rows.find((r) => r.agent === "TestMuse");
   assert.equal(testMuse.conformance, "ok");
   assert.equal(testMuse.drift_count, 0);
+  assert.equal(testMuse.last_used_at, "2026-12-21T00:02:00.000Z");
   const newMuse = rows.find((r) => r.agent === "NewMuse");
   assert.equal(newMuse.conformance, "unknown");
 
@@ -350,6 +351,17 @@ test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async (
     method: "DELETE", token: "admin-token",
   }));
   assert.equal(missing.status, 404);
+
+  // 監査ログ: 発行/無効化が記録される（非 admin は 403）
+  const events = await handler(req("/v1/admin/events?limit=10", {
+    token: "admin-token",
+  }));
+  assert.equal(events.status, 200);
+  const names = (await events.json()).events.map((e) => e.event);
+  assert.ok(names.includes("token_issue_or_rotate"));
+  assert.ok(names.includes("token_disable"));
+  assert.equal(
+    (await handler(req("/v1/admin/events", { token: "agent-token" }))).status, 403);
 });
 
 test("ETag / If-None-Match on GET /v1/desired", async () => {
@@ -409,12 +421,16 @@ test("request signature is enforced when enabled", async () => {
     store, adminTokenHash: sha("admin-token"), now, requireSignature: true,
   });
   const ts = Math.floor(now().getTime() / 1000);
-  const sign = (path, token, bodyStr, timestamp = ts) => {
+  let nonceSeq = 0;
+  const sign = (path, token, bodyStr, timestamp = ts, nonce = null) => {
+    nonceSeq += 1;
+    const n = nonce || `nonce-${String(nonceSeq).padStart(16, "0")}`;
     const sig = createHmac("sha256", token)
-      .update(`${timestamp}\nGET\n${path}\n${bodyStr}`).digest("hex");
+      .update(`${timestamp}\n${n}\nGET\n${path}\n${bodyStr}`).digest("hex");
     return {
       authorization: `Bearer ${token}`,
       "x-brain-timestamp": String(timestamp),
+      "x-brain-nonce": n,
       "x-brain-signature": `sha256=${sig}`,
     };
   };
@@ -436,6 +452,26 @@ test("request signature is enforced when enabled", async () => {
     headers: sign("/v1/desired?agent=OtherMuse", "agent-token", ""),
   }));
   assert.equal(tampered.status, 401);
+
+  // replay: 同一 nonce/署名の再利用は拒否
+  const headers = sign(path, "agent-token", "");
+  const first = await handler(new Request(`https://sync.example${path}`, {
+    headers,
+  }));
+  assert.equal(first.status, 200);
+  const replay = await handler(new Request(`https://sync.example${path}`, {
+    headers,
+  }));
+  assert.equal(replay.status, 401);
+  assert.equal((await replay.json()).error, "replayed request");
+
+  // nonce なしは拒否
+  const noNonce = sign(path, "agent-token", "");
+  delete noNonce["x-brain-nonce"];
+  const missingNonce = await handler(new Request(`https://sync.example${path}`, {
+    headers: noNonce,
+  }));
+  assert.equal(missingNonce.status, 401);
 });
 
 test("per-agent rate limit returns 429 when exceeded", async () => {

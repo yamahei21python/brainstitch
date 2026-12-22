@@ -41,12 +41,16 @@ python3 tools/worker_admin.py --api-base https://<worker>.workers.dev \
 python3 tools/worker_admin.py --api-base ... list
 python3 tools/worker_admin.py --api-base ... revoke --agent example-agent
 python3 tools/worker_admin.py --api-base ... summary --stale-sec 3600
+python3 tools/worker_admin.py --api-base ... events --limit 50
 ```
 
 - 平文トークンは `issue` 応答で 1 回だけ返る。`--out` 指定時は mode 600 で
   保存し、画面には出さない。D1 には sha256 hash のみ保存。
 - admin トークンは `--token-file` / `MUSE_BRAIN_ADMIN_TOKEN_FILE` /
   `~/.config/brainstitch/admin.token` から読む。値は出力しない。
+- token 発行/rotate/無効化は `admin_events` に監査記録される（`events` で表示）。
+  status 報告/drift-proposal で `agent_activity.last_used_at` を更新し、
+  `summary` の `last_used_at` で未使用 token を棚卸しできる。
 
 ## 3. desired 配布
 
@@ -77,9 +81,11 @@ python3 tools/publish_desired.py --repo . --all --kv \
 - Workers（既定 `REQUIRE_REQUEST_SIGNATURE != "0"`）は、
   `Authorization: Bearer <token>` に加えて次のヘッダを要求する:
   - `X-Brain-Timestamp`: UNIX 秒（±300 秒を許容）
+  - `X-Brain-Nonce`: 16〜64 文字（`[A-Za-z0-9_-]`）。同一 nonce の再利用は
+    401 `replayed request`（`request_nonces` テーブルで拒否、期限は 600 秒）
   - `X-Brain-Signature`: `sha256=<hex(HMAC-SHA256(token,
-    "<ts>\n<METHOD>\n<path?query>\n<body text>"))>`
-  `tools/client.py` と `tools/worker_admin.py` は自動付与する。
+    "<ts>\n<nonce>\n<METHOD>\n<path?query>\n<body text>"))>`
+  `tools/client.py` と `tools/worker_admin.py` は自動付与する（`tools/brain_api.py`）。
   無効化は Worker の環境変数 `REQUIRE_REQUEST_SIGNATURE=0`。
 - レート制限: agent の POST/DELETE は分あたり `RATE_LIMIT_PER_MIN`（既定 60）
   を超えると 429。D1 の `rate_limits` テーブルで窓を数える。

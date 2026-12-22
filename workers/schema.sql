@@ -62,3 +62,21 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count        INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (agent, window_start)
 );
+
+CREATE TABLE IF NOT EXISTS admin_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  event      TEXT NOT NULL,
+  actor      TEXT NOT NULL,
+  agent      TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_activity (
+  agent        TEXT PRIMARY KEY,
+  last_used_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS request_nonces (
+  nonce      TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);

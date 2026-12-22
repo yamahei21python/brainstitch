@@ -63,6 +63,7 @@ class _Handler(BaseHTTPRequestHandler):
             "if_none_match": self.headers.get("If-None-Match"),
             "signature": self.headers.get("X-Brain-Signature"),
             "timestamp": self.headers.get("X-Brain-Timestamp"),
+            "nonce": self.headers.get("X-Brain-Nonce"),
         })
         if st.get("fail_code"):
             self._send(st["fail_code"], {"error": "boom"})
@@ -162,6 +163,8 @@ class TestClientApi(unittest.TestCase):
             self.assertEqual(reqs[1]["if_none_match"], '"etag-test-1"')
             self.assertTrue(reqs[0]["signature"].startswith("sha256="))
             self.assertTrue(reqs[0]["timestamp"].isdigit())
+            self.assertGreaterEqual(len(reqs[0]["nonce"]), 16)
+            self.assertNotEqual(reqs[0]["nonce"], reqs[1]["nonce"])
 
     def test_fetch_desired_falls_back_to_local_on_api_error(self):
         with _Server(fail_code=500) as srv, tempfile.TemporaryDirectory() as td:

@@ -7,6 +7,10 @@
 //   disableAgent(agent) -> bool                        (無効化)
 //   getDesired(agent) -> desired object | null        (本番は KV キャッシュ)
 //   consumeRateLimit(agent, windowSec, limit, nowEpoch) -> bool
+//   consumeNonce(nonce, nowEpoch, ttlSec) -> bool
+//   touchAgentActivity(agent, at)
+//   insertAdminEvent(event, actor, agent, createdAt)
+//   listAdminEvents(limit) -> rows（新しい順）
 //   insertStatus(row) -> id
 //   insertDriftEvents(statusId, agent, detectedAt, drifts)
 //   listStatus(agent|null, limit) -> rows（新しい順）
@@ -24,6 +28,9 @@ export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {}
   const desiredByAgent = new Map(Object.entries(desired));
   const blobs = new Map(Object.entries(desiredBlobs));
   const rateCounts = new Map();
+  const agentActivity = new Map();
+  const adminEvents = [];
+  const nonces = new Map();
   const statuses = [];
   const driftEvents = [];
   const driftProposals = [];
@@ -46,6 +53,7 @@ export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {}
         agent,
         created_at: agentCreated.get(agent) ?? null,
         disabled: disabledAgents.has(agent),
+        last_used_at: agentActivity.get(agent) ?? null,
       }));
     },
     async upsertAgent(agent, tokenSha256, createdAt) {
@@ -78,6 +86,29 @@ export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {}
       for (const key of [...rateCounts.keys()]) {
         const start = Number.parseInt(key.split(":")[1], 10);
         if (Number.isFinite(start) && start < beforeEpoch) rateCounts.delete(key);
+      }
+    },
+    async touchAgentActivity(agent, at) {
+      agentActivity.set(agent, at);
+    },
+    async insertAdminEvent(event, actor, agent, createdAt) {
+      adminEvents.push({
+        id: adminEvents.length + 1, event, actor,
+        agent: agent ?? null, created_at: createdAt,
+      });
+    },
+    async listAdminEvents(limit) {
+      return [...adminEvents].reverse().slice(0, limit);
+    },
+    async consumeNonce(nonce, nowEpoch, ttlSec) {
+      const expires = nonces.get(nonce);
+      if (expires !== undefined && expires >= nowEpoch) return false;
+      nonces.set(nonce, nowEpoch + ttlSec);
+      return true;
+    },
+    async pruneNonces(beforeEpoch) {
+      for (const [nonce, expires] of [...nonces.entries()]) {
+        if (expires < beforeEpoch) nonces.delete(nonce);
       }
     },
     async insertStatus(row) {

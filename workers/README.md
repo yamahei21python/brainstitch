@@ -35,15 +35,19 @@ status には hash とメタデータのみ（本文は API が拒否する）�
 | GET | `/v1/admin/agents` | admin | 登録 agent 一覧（hash/token は返さない） |
 | POST | `/v1/admin/agents` | admin | agent token 発行・rotate（平文は応答で1回だけ） |
 | DELETE | `/v1/admin/agents?agent=X` | admin | agent 無効化 |
-| GET | `/v1/admin/summary` | admin | agent 別の最新 conformance・drift 件数・受信時刻 |
+| GET | `/v1/admin/summary` | admin | agent 別の最新 conformance・drift 件数・受信時刻・last_used_at |
+| GET | `/v1/admin/events?limit=N` | admin | admin 操作の監査ログ（発行/rotate/無効化） |
 
 認証は agent 別 Bearer トークン。Workers 側は `agents.token_sha256` と
 sha256 照合するだけなので、平文トークンは各 agent の agent.env にしか無い。
 admin は secret `ADMIN_TOKEN_SHA256`（hash のみ）。
 
-- リクエスト署名: 既定で `X-Brain-Timestamp`（±300秒）と
-  `X-Brain-Signature: sha256=<HMAC-SHA256(token, ts\nMETHOD\npath\nbody)>` が
-  必須（`REQUIRE_REQUEST_SIGNATURE=0` で無効化）。client / worker_admin が自動付与。
+- リクエスト署名: 既定で `X-Brain-Timestamp`（±300秒）、`X-Brain-Nonce`
+  （16〜64文字、同一 nonce の再利用は 401）、
+  `X-Brain-Signature: sha256=<HMAC-SHA256(token, ts\nnonce\nMETHOD\npath\nbody)>`
+  が必須（`REQUIRE_REQUEST_SIGNATURE=0` で無効化）。client / worker_admin が自動付与。
+- 監査ログ: admin の token 発行/rotate/無効化を `admin_events` に記録。
+  status 報告/drift-proposal で `agent_activity.last_used_at` を更新。
 - レート制限: agent の POST/DELETE を `RATE_LIMIT_PER_MIN`（既定 60）で制限
   （D1 `rate_limits`、超過は 429）。
 - `GET /v1/desired` は ETag / If-None-Match（304）対応。KV の値が

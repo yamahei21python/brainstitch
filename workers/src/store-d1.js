@@ -16,12 +16,18 @@ export function createD1Store(env) {
 
     async listAgents() {
       const { results } = await db
-        .prepare("SELECT agent, created_at, disabled FROM agents ORDER BY agent")
+        .prepare(
+          `SELECT a.agent, a.created_at, a.disabled, act.last_used_at
+             FROM agents a
+             LEFT JOIN agent_activity act ON act.agent = a.agent
+            ORDER BY a.agent`,
+        )
         .all();
       return results.map((r) => ({
         agent: r.agent,
         created_at: r.created_at,
         disabled: Boolean(r.disabled),
+        last_used_at: r.last_used_at ?? null,
       }));
     },
 
@@ -45,6 +51,65 @@ export function createD1Store(env) {
         .bind(agent)
         .run();
       return (result.meta?.changes ?? 0) > 0;
+    },
+
+    async touchAgentActivity(agent, at) {
+      await db
+        .prepare(
+          `INSERT INTO agent_activity (agent, last_used_at)
+             VALUES (?, ?)
+           ON CONFLICT(agent) DO UPDATE SET
+             last_used_at = excluded.last_used_at`,
+        )
+        .bind(agent, at)
+        .run();
+    },
+
+    async insertAdminEvent(event, actor, agent, createdAt) {
+      await db
+        .prepare(
+          `INSERT INTO admin_events (event, actor, agent, created_at)
+             VALUES (?, ?, ?, ?)`,
+        )
+        .bind(event, actor, agent ?? null, createdAt)
+        .run();
+    },
+
+    async listAdminEvents(limit) {
+      const { results } = await db
+        .prepare(
+          `SELECT id, event, actor, agent, created_at
+             FROM admin_events ORDER BY id DESC LIMIT ?`,
+        )
+        .bind(limit)
+        .all();
+      return results.map((r) => ({
+        id: r.id, event: r.event, actor: r.actor,
+        agent: r.agent ?? null, created_at: r.created_at,
+      }));
+    },
+
+    async consumeNonce(nonce, nowEpoch, ttlSec) {
+      const row = await db
+        .prepare("SELECT expires_at FROM request_nonces WHERE nonce = ?")
+        .bind(nonce)
+        .first();
+      if (row && row.expires_at >= nowEpoch) return false;
+      await db
+        .prepare(
+          `INSERT INTO request_nonces (nonce, expires_at) VALUES (?, ?)
+           ON CONFLICT(nonce) DO UPDATE SET expires_at = excluded.expires_at`,
+        )
+        .bind(nonce, nowEpoch + ttlSec)
+        .run();
+      return true;
+    },
+
+    async pruneNonces(beforeEpoch) {
+      await db
+        .prepare("DELETE FROM request_nonces WHERE expires_at < ?")
+        .bind(beforeEpoch)
+        .run();
     },
 
     async getDesired(agent) {
