@@ -31,6 +31,7 @@ Python 3.10+ 標準ライブラリのみで動く（他の AI / 素の cron か�
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -41,6 +42,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,7 +52,8 @@ from brain_api import sign_headers  # noqa: E402
 from envfile import expand_path, parse_env_file  # noqa: E402
 
 CLIENT_VERSION = "0.1.0"
-DESIRED_SCHEMA = 1
+DESIRED_SCHEMA = 2
+DESIRED_SCHEMAS = (1, 2)
 STATUS_SCHEMA = 1
 HEX64 = set("0123456789abcdef")
 
@@ -164,8 +167,9 @@ def validate_desired(desired: object) -> dict:
     """desired JSON（schema:1）の形を検証する。生成側は別担当。"""
     if not isinstance(desired, dict):
         raise ClientError("desired is not an object")
-    if desired.get("schema") != DESIRED_SCHEMA:
-        raise ClientError(f"unsupported desired schema: {desired.get('schema')!r}")
+    if desired.get("schema") not in DESIRED_SCHEMAS:
+        raise ClientError(
+            f"unsupported desired schema: {desired.get('schema')!r}")
     for key in ("commit", "agent"):
         if not isinstance(desired.get(key), str) or not desired[key]:
             raise ClientError(f"desired.{key} missing")
@@ -740,13 +744,64 @@ def _install_file(source: Path, destination: Path) -> None:
         raise
 
 
-def apply_repairs(actions: list[RepairAction]) -> list[dict]:
+def client_lock_path(cfg: Config) -> Path:
+    base = cfg.cache_dir if cfg.cache_dir is not None \
+        else cfg.home / ".cache" / "muse-brain"
+    return base / "client.lock"
+
+
+@contextmanager
+def client_lock(cfg: Config):
+    """repair --apply の同時実行を防ぐ排他ロック（nonblocking）。"""
+    path = client_lock_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fh = open(path, "a+", encoding="utf-8")
+    try:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ClientError(f"client lock held: {path}") from exc
+        yield
+    finally:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        fh.close()
+
+
+def _backup_file(destination: Path, backup_dir: Path,
+                 stamp: str) -> Path:
+    rel = Path(str(destination).lstrip("/"))
+    target = backup_dir / rel.parent / f"{rel.name}.{stamp}.bak"
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copy2(destination, target)
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    return target
+
+
+def apply_repairs(actions: list[RepairAction],
+                  backup_dir: Path | None = None,
+                  stamp: str | None = None) -> list[dict]:
     results = []
+    stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for action in actions:
         if not action.applicable:
             results.append({**action.to_dict(), "applied": False})
             continue
         source, destination = Path(action.source), Path(action.destination)
+        backup = None
+        if backup_dir is not None and destination.exists() \
+                and not destination.is_symlink() and action.kind != "relink_core_file":
+            try:
+                backup = str(_backup_file(destination, backup_dir, stamp))
+            except OSError as exc:
+                results.append({**action.to_dict(), "applied": False,
+                                "error": f"backup failed: {exc}"})
+                continue
         if action.kind == "relink_core_file":
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.is_symlink():
@@ -756,7 +811,10 @@ def apply_repairs(actions: list[RepairAction]) -> list[dict]:
             _overwrite_inplace(source, destination)
         else:
             _install_file(source, destination)
-        results.append({**action.to_dict(), "applied": True})
+        entry = {**action.to_dict(), "applied": True}
+        if backup is not None:
+            entry["backup"] = backup
+        results.append(entry)
     return results
 
 
@@ -790,6 +848,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="report: 送信せず表示のみ / repair: 既定動作")
     parser.add_argument("--apply", action="store_true",
                         help="repair: 実際に修復を実施する（既定は dry-run）")
+    parser.add_argument("--backup-dir", type=Path, default=None,
+                        help="repair: 上書き前に既存ファイルを退避するディレクトリ")
     args = parser.parse_args(argv)
 
     try:
@@ -815,16 +875,18 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if not drifts else 2
         # repair
-        actions = plan_repairs(cfg, desired, drifts)
         if args.apply and not args.dry_run:
-            results = apply_repairs(actions)
-            # 修復後に再計測して結果を報告する
-            _, status_after, drifts_after = run_check(cfg)
+            with client_lock(cfg):
+                actions = plan_repairs(cfg, desired, drifts)
+                results = apply_repairs(actions, backup_dir=args.backup_dir)
+                # 修復後に再計測して結果を報告する
+                _, status_after, drifts_after = run_check(cfg)
             print(json.dumps({"dry_run": False, "actions": results,
                               "conformance_after": status_after["conformance"],
                               "drifts_after": drifts_after},
                              ensure_ascii=False, indent=2))
             return 0 if not drifts_after else 2
+        actions = plan_repairs(cfg, desired, drifts)
         print(json.dumps({"dry_run": True,
                           "actions": [a.to_dict() for a in actions]},
                          ensure_ascii=False, indent=2))

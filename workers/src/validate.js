@@ -125,7 +125,7 @@ function isLegacyCoreKey(key) {
 /** desired JSON（schema:1、生成側は GHA）の最低限の形検証。 */
 export function validateDesired(desired) {
   if (!desired || typeof desired !== "object") return "desired must be an object";
-  if (desired.schema !== 1) return "desired.schema must be 1";
+  if (![1, 2].includes(desired.schema)) return "desired.schema must be 1 or 2";
   if (!isAgentName(desired.agent)) return "desired.agent invalid";
   if (!isNonEmptyString(desired.commit, 128)) return "desired.commit invalid";
   for (const key of ["hooks", "core_files", "scripts"]) {

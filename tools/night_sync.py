@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import load_yaml  # noqa: E402
+from brain_git import git_run  # noqa: E402
 from github_app import GitHubApp  # noqa: E402
 import link as link_mod  # noqa: E402
 
@@ -48,11 +49,6 @@ DEFAULT_SLOT = {"kind": "daily_fixed", "timezone": "Asia/Tokyo",
                 "retry_min_interval_sec": 2700, "max_attempts": 3}
 
 
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args],
-                          capture_output=True, text=True)
-
-
 def pull_ff(repo: Path, agent: str) -> dict:
     """App token で fetch し fast-forward のみ pull。失敗は報告のみ。"""
     app = GitHubApp(agent)
@@ -61,15 +57,15 @@ def pull_ff(repo: Path, agent: str) -> dict:
     tok = app.token()
     url = (f"https://x-access-token" f":{tok}@github.com/"
            f"{app.repo_slug}.git")
-    r = _git(repo, "fetch", "-q", url, "main")
+    r = git_run(repo, "fetch", "-q", url, "main")
     if r.returncode != 0:
         return {"action": "fetch-failed", "detail": r.stderr.strip()[-300:]}
-    before = _git(repo, "rev-parse", "HEAD").stdout.strip()
-    r = _git(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
+    before = git_run(repo, "rev-parse", "HEAD").stdout.strip()
+    r = git_run(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
     if r.returncode != 0:
         return {"action": "not-ff", "detail": "ローカル分岐あり、手動確認",
                 "head": before[:7]}
-    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    after = git_run(repo, "rev-parse", "HEAD").stdout.strip()
     return {"action": "pulled" if after != before else "up-to-date",
             "head": after[:7]}
 

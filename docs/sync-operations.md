@@ -72,9 +72,19 @@ python3 tools/publish_desired.py --repo . --all --kv \
 - `--kv-blobs` は content-addressable blob（`desired-blob:<sha256>`）と
   ポインタ（`desired:<agent>` = `{"$blob":"<sha256>"}`）で投入する。
   Workers はポインタを解決して返す。既存の inline 形式も解釈可。
+- `--prune-blobs`（要 `--all --kv-blobs`）は参照されない
+  `desired-blob:*` を削除する。worktree が dirty なら既定で配布を拒否
+  （`--allow-dirty` で許可）。
 - GHA で自動配布する場合は repo secrets に `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
   （`.github/workflows/publish-desired.yml`。未設定なら skip）。
+
+### schema 2 への移行
+
+desired の `schema` は 2（`core_files[].enabled` を追加）。client / Workers は
+schema 1 と 2 の両方を受け付けるが、旧 repo 相対 key（`build/` `agents/`
+`ownership.yaml` 等）は schema 1 でも拒否する。旧 desired が残る場合は
+`publish_desired.py --all` で再生成・配布する。
 
 ## 3-b. リクエスト署名 / レート制限 / ETag
 
@@ -132,8 +142,10 @@ python3 tools/client.py repair    # 修復計画（--apply で実施）
 ```
 
 安全修復の対象: 配布スクリプト配置、hook スクリプト配置、symlink 再張り、
-content-sync（`method: copy`）の in-place 上書き。生成元 hash が desired と
-一致する場合のみ実施し、通常ファイルの symlink 上書き・削除はしない。
+content-sync（`method: copy` かつ `enabled: true`）の in-place 上書き。生成元
+hash が desired と一致する場合のみ実施し、通常ファイルの symlink 上書き・削除は
+しない。`repair --apply` は `client.lock` で同時実行を排他し、
+`--backup-dir DIR` 指定時は上書き前に既存ファイルを `*.bak`（mode 600）へ退避する。
 
 ## 5. 監視
 

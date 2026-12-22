@@ -4,9 +4,9 @@
 repo の現在状態から、agent が収束すべき姿を sha256 hash 一覧 JSON として
 生成する。存在しないファイルは捏造せず、実在するものだけを載せる。
 
-出力 schema（schema: 1）:
+出力 schema（schema: 2）:
   {
-    "schema": 1,
+    "schema": 2,
     "agent": "<agent名>",
     "commit": "<HEAD commit sha、git repo でなければ null>",
     "dirty": true/false/null（worktree に未commit変更があるか。
@@ -48,28 +48,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import atomic_write, sha256_file  # noqa: E402
+from brain_git import git_stdout  # noqa: E402
 from hooks_config import load_hooks  # noqa: E402
 
-SCHEMA = 1
+SCHEMA = 2
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCRIPTS_DIR_REL = "tools-dist/hooks"
 # link.load_sync_modes の method → desired/status の method 表記
 _METHOD_MAP = {"symlink": "symlink", "content-sync": "copy", "hot": "hot"}
 
 
-def _git(repo: Path, *args: str) -> str | None:
-    result = subprocess.run(["git", "-C", str(repo), *args],
-                            capture_output=True, text=True)
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip()
-
-
 def commit_and_dirty(repo: Path) -> tuple[str | None, bool | None]:
-    commit = _git(repo, "rev-parse", "HEAD")
+    commit = git_stdout(repo, "rev-parse", "HEAD")
     if not commit:
         return None, None
-    status = _git(repo, "status", "--porcelain")
+    status = git_stdout(repo, "status", "--porcelain")
     return commit, bool(status)
 
 

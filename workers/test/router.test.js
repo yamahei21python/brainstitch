@@ -276,6 +276,13 @@ test("validateDesired rejects duplicate keys and bad shapes", () => {
   const legacy = base();
   legacy.core_files[0].key = "build/AGENTS.TestMuse.md";
   assert.match(validateDesired(legacy), /legacy key/);
+
+  const v2 = base();
+  v2.schema = 2;
+  assert.equal(validateDesired(v2), null);
+  const v3 = base();
+  v3.schema = 3;
+  assert.match(validateDesired(v3), /schema/);
 });
 
 test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async () => {

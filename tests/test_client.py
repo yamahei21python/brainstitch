@@ -195,11 +195,30 @@ class TestRepair(unittest.TestCase):
             sync = [a for a in actions if a.kind == "sync_core_file"]
             self.assertEqual(len(sync), 1)
             self.assertTrue(sync[0].applicable)
-            client.apply_repairs(actions)
+            backup_dir = Path(tmp) / "backups"
+            results = client.apply_repairs(actions, backup_dir=backup_dir,
+                                           stamp="20260101T000000Z")
             self.assertEqual((fx.home / "SOUL.md").read_text(), "# soul v1\n")
+            b = [r for r in results if r.get("backup")]
+            self.assertEqual(len(b), 1)
+            backup_path = Path(b[0]["backup"])
+            self.assertTrue(backup_path.is_file())
+            self.assertEqual(backup_path.read_text(), "# tampered\n")
+            self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
             _, status, drifts = client.run_check(fx.cfg)
             self.assertEqual(drifts, [])
             self.assertEqual(status["conformance"], "ok")
+
+    def test_client_lock_prevents_concurrent_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(Path(tmp))
+            with client.client_lock(fx.cfg):
+                with self.assertRaises(client.ClientError):
+                    with client.client_lock(fx.cfg):
+                        pass
+            # 解除後は取得できる
+            with client.client_lock(fx.cfg):
+                pass
 
     def test_repair_refuses_when_source_hash_differs_from_desired(self):
         """repo 側が desired と不一致（未更新）なら配置しない。"""
@@ -253,7 +272,7 @@ class TestConfigAndStatus(unittest.TestCase):
 
     def test_desired_validation_rejects_bad_schema(self):
         with self.assertRaises(client.ClientError):
-            client.validate_desired({"schema": 2})
+            client.validate_desired({"schema": 3})
         with self.assertRaises(client.ClientError):
             client.validate_desired({
                 "schema": 1, "commit": "x", "generated_at": "t", "agent": "A",

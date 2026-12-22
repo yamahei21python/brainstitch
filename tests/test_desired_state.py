@@ -80,7 +80,7 @@ class DesiredStateTest(unittest.TestCase):
 
     def test_schema_commit_hooks_scripts_core_files(self):
         state = desired_state.build_desired_state(self.repo, "TestAgent")
-        self.assertEqual(state["schema"], 1)
+        self.assertEqual(state["schema"], 2)
         self.assertEqual(state["agent"], "TestAgent")
         head = subprocess.run(
             ["git", "-C", str(self.repo), "rev-parse", "HEAD"],
@@ -178,7 +178,7 @@ class DesiredStateTest(unittest.TestCase):
              "--out", str(out)])
         self.assertEqual(rc, 0)
         state = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual(state["schema"], 1)
+        self.assertEqual(state["schema"], 2)
         self.assertEqual(len(state["hooks"]), 2)
 
     def test_no_render_without_build(self):

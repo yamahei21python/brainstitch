@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -115,6 +116,49 @@ class TestPublishDesired(unittest.TestCase):
         self.assertEqual([a["action"] for a in actions],
                          ["kv-blob", "kv-pointer"])
         self.assertEqual(len(actions[1]["blob"]), 64)
+
+    def test_dirty_worktree_refused_unless_allow_dirty(self):
+        (self.repo / "AGENTS.md").write_text("# dirty\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            publish_desired.publish(self.repo, ["TestAgent"],
+                                    out_dir=self.root / "o1")
+        ok = publish_desired.publish(self.repo, ["TestAgent"],
+                                     out_dir=self.root / "o2",
+                                     allow_dirty=True)
+        self.assertTrue(ok["agents"][0]["dirty"])
+
+    def test_prune_blobs_removes_only_unreferenced(self):
+        import hashlib
+        calls = {"put": [], "delete": []}
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "w.toml"
+            cfg.write_text("x")
+            written = {}
+
+            def fake_put(key, text, wrangler_config, binding, timeout=120):
+                calls["put"].append(key)
+                written[key] = text
+
+            used = None
+
+            def fake_list(prefix, wrangler_config, binding, timeout=120):
+                nonlocal used
+                ptr = written["desired:TestAgent"]
+                used = json.loads(ptr)["$blob"]
+                return [f"desired-blob:{used}", "desired-blob:" + "f" * 64]
+
+            def fake_delete(key, wrangler_config, binding, timeout=120):
+                calls["delete"].append(key)
+
+            with mock.patch.object(publish_desired, "_kv_put_key", fake_put), \
+                    mock.patch.object(publish_desired, "_kv_list_keys", fake_list), \
+                    mock.patch.object(publish_desired, "_kv_delete_key", fake_delete):
+                result = publish_desired.publish(
+                    self.repo, ["TestAgent"], out_dir=None, kv=True,
+                    kv_blobs=True, prune_blobs=True, wrangler_config=cfg)
+        self.assertIn(f"desired-blob:{used}", calls["put"])
+        self.assertEqual(calls["delete"], ["desired-blob:" + "f" * 64])
+        self.assertEqual(result["gc"]["removed"], ["desired-blob:" + "f" * 64])
 
     def test_kv_requires_wrangler_config(self):
         with self.assertRaises(ValueError):
@@ -394,6 +438,38 @@ class TestSemanticLane(unittest.TestCase):
                 claim="x", source_id=sid, source_kind="statement",
                 origin_key="o", recorded_by="a", excerpt="e",
                 project="bad slug")
+
+
+    def test_evidence_entity_topic_proposals(self):
+        import semantic_lane
+        from brain_common import new_ulid
+        fid = new_ulid()
+        ev = semantic_lane.build_evidence_add(
+            fact_id=fid, source_id=new_ulid(), source_kind="statement",
+            origin_key="o2", recorded_by="example-agent", excerpt="ex2",
+            verified=True)
+        self.assertEqual(ev["kind"], "evidence_add")
+        self.assertTrue(ev["payload"]["evidence"]["hash_verified"])
+        ent = semantic_lane.build_entity_proposal(
+            slug="sample-person", etype="person", name="架空 花子",
+            base_revision=0, facts=[fid])
+        self.assertEqual(ent["kind"], "entity_proposal")
+        self.assertEqual(ent["payload"]["fields"]["facts"], [fid])
+        topic = semantic_lane.build_topic_proposal(
+            topic_slug="demo", content="x" * 10, base_revision=None)
+        self.assertEqual(topic["kind"], "topic_proposal")
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.build_topic_proposal(
+                topic_slug="demo", content="x" * 8001)
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.build_entity_proposal(
+                slug="bad slug", etype="person", name="x")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "agents" / "example-agent" / "inbox").mkdir(parents=True)
+            r = semantic_lane.write_proposal(repo, "example-agent", ent)
+            self.assertEqual(r["kind"], "entity_proposal")
+            self.assertTrue(Path(r["path"]).is_file())
 
 
 if __name__ == "__main__":

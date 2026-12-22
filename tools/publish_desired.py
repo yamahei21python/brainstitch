@@ -37,6 +37,17 @@ def discover_agents(repo: Path) -> list[str]:
         and desired_state.AGENT_RE.match(p.name))
 
 
+def _kv_run(args: list[str], wrangler_config: Path, timeout: int) -> str:
+    cmd = ["wrangler", "kv", *args, "-c", str(wrangler_config)]
+    proc = subprocess.run(cmd, capture_output=True, text=True,
+                          timeout=timeout,
+                          cwd=Path(wrangler_config).parent)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()[-300:]
+        raise RuntimeError(f"wrangler kv {' '.join(args[:2])} failed: {detail}")
+    return proc.stdout
+
+
 def _kv_put_key(key: str, text: str, wrangler_config: Path,
                 binding: str, timeout: int = 120) -> None:
     tmp = None
@@ -45,20 +56,28 @@ def _kv_put_key(key: str, text: str, wrangler_config: Path,
                 "w", suffix=".json", delete=False, encoding="utf-8") as fh:
             fh.write(text)
             tmp = Path(fh.name)
-        cmd = [
-            "wrangler", "kv", "key", "put", key,
-            "--path", str(tmp), "--binding", binding, "--remote",
-            "-c", str(wrangler_config),
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout,
-                              cwd=Path(wrangler_config).parent)
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout).strip()[-300:]
-            raise RuntimeError(f"wrangler kv put failed ({key}): {detail}")
+        _kv_run(["key", "put", key, "--path", str(tmp), "--binding", binding,
+                 "--remote"], wrangler_config, timeout)
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
+
+
+def _kv_list_keys(prefix: str, wrangler_config: Path, binding: str,
+                  timeout: int = 120) -> list[str]:
+    out = _kv_run(["key", "list", "--prefix", prefix, "--binding", binding,
+                   "--remote"], wrangler_config, timeout)
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        return []
+    return [r.get("name") for r in rows if isinstance(r, dict) and r.get("name")]
+
+
+def _kv_delete_key(key: str, wrangler_config: Path, binding: str,
+                   timeout: int = 120) -> None:
+    _kv_run(["key", "delete", key, "--binding", binding, "--remote"],
+            wrangler_config, timeout)
 
 
 def _kv_put(agent: str, text: str, wrangler_config: Path,
@@ -81,16 +100,23 @@ def _kv_put(agent: str, text: str, wrangler_config: Path,
 def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
             kv: bool = False, wrangler_config: Path | None = None,
             dry_run: bool = False, render: bool = True,
-            kv_binding: str = "DESIRED_KV", kv_blobs: bool = False) -> dict:
+            kv_binding: str = "DESIRED_KV", kv_blobs: bool = False,
+            allow_dirty: bool = False, prune_blobs: bool = False) -> dict:
     repo = Path(repo)
     if not agents:
         return {"agents": [], "note": "no agents under agents/"}
     if kv and not dry_run and wrangler_config is None:
         raise ValueError("--kv requires --wrangler-config (real put)")
+    if prune_blobs and not kv_blobs:
+        raise ValueError("--prune-blobs requires --kv-blobs")
     results = []
+    used_blobs: set[str] = set()
     for agent in agents:
         state = desired_state.build_desired_state(
             repo, agent, render_build=render)
+        if state.get("dirty") and not allow_dirty:
+            raise ValueError(
+                f"worktree is dirty for {agent}; commit first or use --allow-dirty")
         text = json.dumps(state, ensure_ascii=False, indent=1) + "\n"
         actions = []
         if out_dir is not None:
@@ -104,6 +130,8 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
         if kv:
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest() \
                 if kv_blobs else None
+            if kv_blobs and digest:
+                used_blobs.add(digest)
             if dry_run or wrangler_config is None:
                 if kv_blobs:
                     actions.append({"action": "kv-blob",
@@ -132,7 +160,20 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
             "scripts": len(state["scripts"]),
             "core_files": len(state["core_files"]), "actions": actions,
         })
-    return {"agents": results}
+    out = {"agents": results}
+    if prune_blobs:
+        if dry_run or wrangler_config is None:
+            out["gc"] = {"dry_run": True, "candidates": sorted(used_blobs)}
+        else:
+            keys = _kv_list_keys("desired-blob:", wrangler_config, kv_binding)
+            removed = []
+            for key in keys:
+                sha = key.split(":", 1)[1] if ":" in key else ""
+                if sha and sha not in used_blobs:
+                    _kv_delete_key(key, wrangler_config, kv_binding)
+                    removed.append(key)
+            out["gc"] = {"removed": removed}
+    return out
 
 
 def main(argv=None) -> int:
@@ -155,6 +196,10 @@ def main(argv=None) -> int:
                     help="content-addressable blob + ポインタ形式で投入")
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--allow-dirty", action="store_true",
+                    help="dirty worktree でも配布する（既定は拒否）")
+    ap.add_argument("--prune-blobs", action="store_true",
+                    help="--kv-blobs で参照されない blob を削除（要 --all）")
     args = ap.parse_args(argv)
 
     repo = Path(args.repo)
@@ -166,6 +211,10 @@ def main(argv=None) -> int:
         print(json.dumps({"error": "no agents under agents/"},
                          ensure_ascii=False), file=sys.stderr)
         return 1
+    if args.prune_blobs and (not args.all or not args.kv_blobs):
+        print(json.dumps({"error": "--prune-blobs requires --all --kv-blobs"},
+                         ensure_ascii=False), file=sys.stderr)
+        return 1
     out_dir = None if args.no_local else Path(
         args.out_dir if args.out_dir is not None else repo / DEFAULT_OUT_DIR)
     config = Path(args.wrangler_config) if args.wrangler_config else None
@@ -173,7 +222,8 @@ def main(argv=None) -> int:
         result = publish(repo, agents, out_dir=out_dir, kv=args.kv,
                          wrangler_config=config, dry_run=args.dry_run,
                          render=not args.no_render, kv_binding=args.kv_binding,
-                         kv_blobs=args.kv_blobs)
+                         kv_blobs=args.kv_blobs, allow_dirty=args.allow_dirty,
+                         prune_blobs=args.prune_blobs)
     except (ValueError, RuntimeError, OSError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False),
               file=sys.stderr)

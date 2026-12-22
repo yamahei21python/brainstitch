@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import is_protected, load_yaml  # noqa: E402
+from brain_git import git_run  # noqa: E402
 
 REQUIRED_CHECKS = ("validate",)
 
@@ -92,12 +93,6 @@ def evaluate_merge(paths, reviews, head_sha: str, checks=None,
     }
 
 
-def _git(repo: Path, *args) -> tuple[int, str, str]:
-    r = subprocess.run(["git", "-C", str(repo), *args],
-                       capture_output=True, text=True)
-    return r.returncode, r.stdout, r.stderr
-
-
 def audit_direct(repo: Path, count: int = 20) -> dict:
     """main 履歴の直接 push 疑いを検出する（決定論・読み取り専用）。
 
@@ -113,8 +108,9 @@ def audit_direct(repo: Path, count: int = 20) -> dict:
     if not load_human_login(repo):
         return {"ok": True, "skipped": "human_login not configured",
                 "checked": 0, "direct_candidates": []}
-    rc, out, err = _git(repo, "log", f"-n{int(count)}",
-                        "--format=%H%x09%P%x09%an%x09%ae%x09%s")
+    proc = git_run(repo, "log", f"-n{int(count)}",
+                   "--format=%H%x09%P%x09%an%x09%ae%x09%s")
+    rc, out, err = proc.returncode, proc.stdout, proc.stderr
     if rc != 0:
         return {"ok": False, "error": (err or out).strip(),
                 "checked": 0, "direct_candidates": []}

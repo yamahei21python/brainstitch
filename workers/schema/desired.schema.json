@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "muse-brain desired state",
+  "type": "object",
+  "required": ["schema", "agent", "commit", "hooks", "core_files", "scripts"],
+  "properties": {
+    "schema": {"enum": [1, 2]},
+    "agent": {"type": "string", "minLength": 1, "maxLength": 64},
+    "commit": {"type": "string", "minLength": 7, "maxLength": 128},
+    "dirty": {"type": ["boolean", "null"]},
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "poll_sec", "script_sha256"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "poll_sec": {"type": "integer", "minimum": 1},
+          "script_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "scripts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "core_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "sha256", "method"],
+        "properties": {
+          "key": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "method": {"enum": ["symlink", "copy", "hot"]},
+          "source": {"type": "string", "minLength": 1},
+          "enabled": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

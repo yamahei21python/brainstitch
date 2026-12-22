@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import lane_for_paths, new_ulid  # noqa: E402
 from gate import evaluate_merge, load_human_login  # noqa: E402
+from brain_git import git_run  # noqa: E402
 from github_app import GitHubApp, app_name_for  # noqa: E402
 
 __all__ = ["lane_for_paths", "branch_name", "squash_message", "publish",
@@ -46,8 +47,7 @@ def squash_message(commits: list[dict]) -> str:
 
 
 def _git(repo: Path, *args, check=True):
-    result = subprocess.run(["git", "-C", str(repo), *args],
-                            capture_output=True, text=True)
+    result = git_run(repo, *args)
     if check and result.returncode != 0:
         cmd = mask_secrets("git " + " ".join(str(a) for a in args))
         detail = mask_secrets((result.stderr or result.stdout or "").strip())
