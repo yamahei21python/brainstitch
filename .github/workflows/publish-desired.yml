@@ -7,6 +7,9 @@ on:
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["curator"]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
@@ -14,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,10 +31,11 @@ jobs:
         id: cfg
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRAIN_D1_ID: ${{ secrets.BRAIN_D1_ID }}
           BRAIN_KV_ID: ${{ secrets.BRAIN_KV_ID }}
         run: |
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${BRAIN_KV_ID:-}" ] || [ -z "${BRAIN_D1_ID:-}" ]; then
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ -z "${BRAIN_KV_ID:-}" ] || [ -z "${BRAIN_D1_ID:-}" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "publish-desired: secrets not configured, skipping"
           else
@@ -54,7 +59,7 @@ jobs:
           src = Path("workers/wrangler.toml").read_text(encoding="utf-8")
           out = deploy_worker.render_wrangler_toml(
               src, os.environ["BRAIN_D1_ID"], os.environ["BRAIN_KV_ID"])
-          Path(".wrangler-ci.toml").write_text(out, encoding="utf-8")
+          (Path(os.environ["RUNNER_TEMP"]) / "wrangler-ci.toml").write_text(out, encoding="utf-8")
           PY
           python3 tools/publish_desired.py --repo . --all --no-local --kv \
-            --kv-blobs --wrangler-config .wrangler-ci.toml
+            --kv-blobs --wrangler-config "$RUNNER_TEMP/wrangler-ci.toml"
