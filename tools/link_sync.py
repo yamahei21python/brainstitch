@@ -97,9 +97,11 @@ def _sync_key(home: Path, fixed: Path) -> str | None:
 
 
 def _content_source(repo: Path, agent: str, entry: dict, key: str) -> Path:
-    """content-sync の同期元。USER は root 共通版が正本。"""
+    """content-sync の同期元。USER/SOUL は root 共通版が正本。"""
     if key == "user_md":
         return repo / "USER.md"
+    if key == "soul_md" and (repo / "SOUL.md").is_file():
+        return repo / "SOUL.md"
     return entry["target"]
 
 

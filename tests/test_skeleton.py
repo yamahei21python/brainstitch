@@ -55,10 +55,23 @@ class TestSkeleton(unittest.TestCase):
     def test_real_template_satisfies_skeleton(self):
         self.assertEqual(check_skeleton.check_template(REPO_ROOT), [])
 
-    def test_real_repo_has_no_instance_agents(self):
-        # public リポジトリはコード・テンプレートのみ。instance の agents/ は
-        # 各自の private 側に置く。サンプル instance は骨格を満たす。
-        self.assertEqual(check_skeleton.check_repo(REPO_ROOT), {})
+    def test_real_repo_agents(self):
+        # public リポジトリはコード・テンプレートのみで instance agent は
+        # 無い。private instance では実agentがいるため、骨格不足の
+        # 一覧化が実agent分返ることだけを検証する（不足ゼロは
+        # instance 側の運用状態に依存するためここでは要求しない）。
+        result = check_skeleton.check_repo(REPO_ROOT)
+        agents_dir = REPO_ROOT / "agents"
+        if agents_dir.is_dir():
+            self.assertEqual(
+                set(result),
+                {d.name for d in agents_dir.iterdir() if d.is_dir()})
+            known = set(check_skeleton.REQUIRED_FILES) | {
+                d + "/" for d in check_skeleton.REQUIRED_DIRS}
+            for missing in result.values():
+                self.assertLessEqual(set(missing), known)
+        else:
+            self.assertEqual(result, {})
         sample_agent = (REPO_ROOT / "fixtures" / "sample-instance"
                         / "agents" / "example-agent")
         self.assertEqual(check_skeleton.check_agent(sample_agent), [])

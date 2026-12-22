@@ -198,7 +198,11 @@ def fixed_path_map(repo: Path, home: Path, agent: str) -> list[dict]:
     return [
         {"fixed": home / "AGENTS.md", "target": b / f"AGENTS.{agent}.md",
          "kind": "generated", "writer": "human"},
-        {"fixed": home / "SOUL.md", "target": a / "SOUL.md",
+        # SOUL は repo 直下が正本。直下に無い旧instance/サンプルのみ
+        # agent 配下へフォールバックする。
+        {"fixed": home / "SOUL.md",
+         "target": (repo / "SOUL.md" if (repo / "SOUL.md").is_file()
+                    else a / "SOUL.md"),
          "kind": "direct", "writer": "human"},
         {"fixed": home / "IDENTITY.md", "target": a / "IDENTITY.md",
          "kind": "direct", "writer": "human"},

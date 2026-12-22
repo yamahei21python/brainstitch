@@ -19,7 +19,6 @@ writers:
       - "agents/{agent}/inbox/**"
       - "agents/{agent}/AGENTS.overlay.md"
       - "agents/{agent}/IDENTITY.md"
-      - "agents/{agent}/SOUL.md"
       - "agents/{agent}/TOOLS.md"
       - "decisions/**"
   muse-body:
@@ -118,6 +117,7 @@ writers:
       - "templates/**"
       - "README.md"
       - "USER.md"
+      - "SOUL.md"
   # 保護パスの設定系。案: designated は置かず、gate の人間承認で守る。
   config-maintainer:
     allow:
