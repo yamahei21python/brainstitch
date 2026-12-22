@@ -472,5 +472,50 @@ class TestSemanticLane(unittest.TestCase):
             self.assertTrue(Path(r["path"]).is_file())
 
 
+    def test_semantic_summary_and_contradictions(self):
+        import semantic_lane
+        from brain_common import new_ulid
+        src = new_ulid()
+        suffix = "claim"
+        facts = []
+        for fid, claim, tier in (
+                (new_ulid(), f"Example is 10 {suffix}", "confirmed"),
+                (new_ulid(), f"Example is 20 {suffix}", "tentative"),
+                (new_ulid(), f"Other is not open {suffix}", "confirmed"),
+                (new_ulid(), f"Other is open {suffix}", "confirmed"),
+                (new_ulid(), f"Old is 1 {suffix}", "deprecated")):
+            facts.append({"id": fid, "claim": claim, "tier": tier,
+                          "evidence": [{"source_id": src, "source_kind": "sample",
+                                        "date": "2026-01-01",
+                                        "excerpt": "ex " * 100,
+                                        "hash_verified": True}]})
+        findings = semantic_lane.detect_contradictions(facts)
+        kinds = [f["kind"] for f in findings]
+        self.assertIn("value_conflict", kinds)
+        self.assertIn("negation_conflict", kinds)
+        self.assertIn("duplicate_source", kinds)
+        self.assertNotIn(facts[-1]["id"],
+                         [i for f in findings for i in f.get("fact_ids", [])])
+        summary = semantic_lane.summarize_fact(facts[0], cap=40)
+        self.assertLessEqual(len(summary["claim"]), 41)
+        self.assertEqual(summary["evidence_count"], 1)
+        self.assertTrue(summary["sources"][0]["hash_verified"])
+        self.assertEqual(semantic_lane.summarize_text("  短い   文  ", 40), "短い 文")
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.summarize_text("x", cap=0)
+        with self.assertRaises(semantic_lane.ProposalError):
+            semantic_lane.summarize_fact({"id": "x"})
+
+    def test_semantic_summary_cli_on_repo(self):
+        import semantic_lane
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "memory" / "facts" / "general" / "2026-01").mkdir(parents=True)
+            # claim の無い不正エントリは黙って無視（repo の壊れデータで停止しない）
+            self.assertEqual(semantic_lane.detect_contradictions([{"claim": ""}]), [])
+            self.assertEqual(semantic_lane.detect_contradictions([]), [])
+            self.assertEqual(semantic_lane.main(["summary", "--repo", td]) == 0, True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -179,6 +180,178 @@ def build_fact_proposal(*, claim: str, source_id: str, source_kind: str,
             "payload": payload}
 
 
+
+# --------------------------------------------------------------------------
+# 要約・矛盾検出（決定論。LLM なし）
+# --------------------------------------------------------------------------
+
+_NEGATIONS = ("ではない", "じゃない", "ない", "なし", "無い", "無し",
+              "not ", "never ", "no ")
+
+
+def summarize_text(text: str, cap: int = 160) -> str:
+    """空白を正規化し、文境界優先で cap 文字以内に切り詰める。"""
+    if not isinstance(text, str):
+        raise ProposalError("text must be string")
+    if not isinstance(cap, int) or cap <= 0:
+        raise ProposalError("cap must be positive int")
+    flat = " ".join(text.split())
+    if len(flat) <= cap:
+        return flat
+    cut = flat[:cap]
+    for sep in ("。", ". ", "! ", "? ", "；", "; "):
+        i = cut.rfind(sep)
+        if i > 0:
+            return cut[:i + len(sep)].strip() + "…"
+    return cut.rstrip() + "…"
+
+
+def _meta_of(fact: dict) -> dict:
+    if not isinstance(fact, dict):
+        raise ProposalError("fact must be object")
+    meta = fact.get("meta") if isinstance(fact.get("meta"), dict) else fact
+    if not isinstance(meta.get("claim"), str) or not meta["claim"].strip():
+        raise ProposalError("fact.claim is required")
+    return meta
+
+
+def summarize_fact(fact: dict, cap: int = 160) -> dict:
+    """fact（meta 直 or {"meta": ...}）の決定的要約。excerpt は原文を残さず要約。"""
+    meta = _meta_of(fact)
+    evidence = meta.get("evidence") or []
+    sources = []
+    for ev in evidence:
+        if not isinstance(ev, dict):
+            continue
+        excerpt = ev.get("excerpt") if isinstance(ev.get("excerpt"), str) else ""
+        sources.append({
+            "source_id": ev.get("source_id"),
+            "source_kind": ev.get("source_kind"),
+            "date": ev.get("date"),
+            "hash_verified": ev.get("hash_verified") is True,
+            "excerpt_summary": summarize_text(excerpt, cap),
+            "excerpt_sha256": ev.get("excerpt_sha256"),
+        })
+    return {
+        "id": meta.get("id"),
+        "tier": meta.get("tier", "tentative"),
+        "claim": summarize_text(meta["claim"], cap),
+        "evidence_count": len(sources),
+        "sources": sources,
+    }
+
+
+def _normalize_claim(text: str) -> str:
+    out = " ".join(unicodedata.normalize("NFKC", text).lower().split())
+    return out.strip(" .。!！?？")
+
+
+def _strip_negation(norm: str) -> tuple[str, bool]:
+    negated = False
+    out = norm
+    for marker in _NEGATIONS:
+        if marker in out:
+            negated = True
+            out = out.replace(marker, " ")
+    return " ".join(out.split()), negated
+
+
+def _claim_key(norm: str) -> tuple[str, str] | None:
+    """「subject is value」形式から (subject, value) を返す（非該当は None）。"""
+    for sep in (" is ", " are ", " = ", ":", "：", "は"):
+        if sep in norm:
+            left, right = norm.split(sep, 1)
+            left, right = left.strip(), right.strip()
+            if left and right:
+                return left, right
+    return None
+
+
+def detect_contradictions(facts: list[dict] | dict) -> list[dict]:
+    """非 deprecated な fact 群から重複・矛盾候補を決定論で列挙する。
+
+    検出種別:
+      - duplicate_claim: 正規化 claim が完全一致（別 fact）
+      - negation_conflict: 否定語を除いた claim が一致し肯定/否定が食い違う
+      - value_conflict: 同じ主語・属性で値が異なる
+      - duplicate_source: 同一 source_id を複数 fact が参照（根拠の使い回し）
+    """
+    raw = facts.values() if isinstance(facts, dict) else list(facts or [])
+    metas: list[dict] = []
+    for fact in raw:
+        try:
+            meta = _meta_of(fact)
+        except ProposalError:
+            continue
+        if meta.get("tier") == "deprecated":
+            continue
+        metas.append(meta)
+    metas.sort(key=lambda m: str(m.get("id") or ""))
+
+    findings: list[dict] = []
+    by_norm: dict[str, list[str]] = {}
+    by_base: dict[str, list[tuple[str, bool]]] = {}
+    by_subject: dict[tuple[str, bool], list[tuple[str, str]]] = {}
+    source_owners: dict[str, set[str]] = {}
+    for meta in metas:
+        fid = str(meta.get("id") or "")
+        norm = _normalize_claim(meta["claim"])
+        if not norm:
+            continue
+        by_norm.setdefault(norm, []).append(fid)
+        base, negated = _strip_negation(norm)
+        by_base.setdefault(base, []).append((fid, negated))
+        kv = _claim_key(base)
+        if kv:
+            by_subject.setdefault((kv[0], negated), []).append((fid, kv[1]))
+        for ev in meta.get("evidence") or []:
+            if isinstance(ev, dict) and ev.get("source_id"):
+                source_owners.setdefault(str(ev["source_id"]), set()).add(fid)
+
+    for norm, ids in sorted(by_norm.items()):
+        uniq = sorted(set(ids))
+        if len(uniq) > 1:
+            findings.append({"kind": "duplicate_claim", "fact_ids": uniq,
+                             "detail": summarize_text(norm, 120)})
+    for base, entries in sorted(by_base.items()):
+        if len(entries) < 2:
+            continue
+        ids = sorted({fid for fid, _ in entries})
+        flags = {neg for _, neg in entries}
+        if len(flags) > 1:
+            findings.append({"kind": "negation_conflict", "fact_ids": ids,
+                             "detail": summarize_text(base, 120)})
+    for (subject, negated), entries in sorted(by_subject.items()):
+        values = {v for _, v in entries}
+        if len(values) > 1:
+            findings.append({
+                "kind": "value_conflict",
+                "fact_ids": sorted({fid for fid, _ in entries}),
+                "detail": summarize_text(subject, 120),
+                "negated": negated,
+                "values": sorted(values),
+            })
+    for source_id, owners in sorted(source_owners.items()):
+        if len(owners) > 1:
+            findings.append({"kind": "duplicate_source",
+                             "source_id": source_id,
+                             "fact_ids": sorted(owners)})
+    findings.sort(key=lambda f: (f["kind"], f.get("fact_ids", []),
+                                 str(f.get("source_id", ""))))
+    return findings
+
+
+def summarize_facts(repo: Path, cap: int = 160) -> dict:
+    """repo の facts を読み、要約と矛盾候補を返す。"""
+    from curate_store import _load_facts
+    facts = _load_facts(Path(repo))
+    summaries = [summarize_fact(entry, cap=cap)
+                 for entry in sorted(facts.values(),
+                                     key=lambda e: str(e["meta"].get("id") or ""))]
+    return {"summaries": summaries,
+            "conflicts": detect_contradictions(facts)}
+
+
 def write_proposal(repo: Path, agent: str, proposal: dict,
                    dry_run: bool = False) -> dict:
     repo = Path(repo)
@@ -261,7 +434,23 @@ def main(argv=None) -> int:
     tp.add_argument("--body", default="")
     tp.add_argument("--dry-run", action="store_true")
 
+    sm = sub.add_parser("summary", help="facts の要約と矛盾候補を表示する")
+    sm.add_argument("--repo", default=".")
+    sm.add_argument("--cap", type=int, default=160)
+    sm.add_argument("--conflicts-only", action="store_true")
+
     args = ap.parse_args(argv)
+    if args.cmd == "summary":
+        try:
+            data = summarize_facts(Path(args.repo), cap=args.cap)
+        except (ProposalError, OSError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 1
+        if args.conflicts_only:
+            data = {"conflicts": data["conflicts"]}
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
     if args.cmd == "propose-evidence":
         try:
             excerpt = args.excerpt

@@ -79,6 +79,19 @@ python3 tools/publish_desired.py --repo . --all --kv \
   `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
   （`.github/workflows/publish-desired.yml`。未設定なら skip）。
 
+### モジュール構成（2026-12 分割）
+
+- `client.py`（CLI/`run_check`）→ `client_core`（設定・desired 取得/検証）/
+  `client_measure`（計測・drift・status）/ `client_repair`（計画・lock・backup・適用）
+- `link.py`（CLI）→ `link_render`（対応表・render・INDEX 圧縮）/
+  `link_sync`（symlink・content-sync・heal・bootstrap・verify）
+- `curate.py`（CLI/`process_inbox`）→ `curate_store` / `curate_handlers` /
+  `curate_index` / `curate_issues`
+- 各 CLI は旧 API を再 export（既存呼び出し互換）。
+- `semantic_lane.py summary --repo .`: facts の決定論要約と矛盾候補
+  （`duplicate_claim` / `negation_conflict` / `value_conflict` /
+  `duplicate_source`）を JSON 表示。`--conflicts-only` で候補のみ。
+
 ### schema 2 への移行
 
 desired の `schema` は 2（`core_files[].enabled` を追加）。client / Workers は
