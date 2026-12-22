@@ -34,12 +34,19 @@ def changed_paths(repo: Path) -> list[tuple[str, str]]:
     return rows
 
 
-def classify(repo: Path, agent: str) -> dict:
-    """変更を writer へ帰属する。human 所有は skip、未帰属は警告対象。"""
+def classify(repo: Path, agent: str,
+             only_paths: list[str] | None = None) -> dict:
+    """変更を writer へ帰属する。human 所有は skip、未帰属は警告対象。
+
+    only_paths 指定時はそのパスだけを対象にする（alignment 継続 publish
+    のように、他の未コミット変更を巻き込まず1系統だけ出す用途）。
+    """
     writers = effective_ownership(repo, agent)
     by_writer: dict[str, list[str]] = {}
     human, unattributed = [], []
     for status, path in changed_paths(repo):
+        if only_paths is not None and path not in only_paths:
+            continue
         if path.startswith("build/"):
             continue
         writer = writer_for_path(writers, path)
@@ -137,14 +144,15 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
               now: bool = False, backup_root: Path | None = None,
               state_dir: Path | None = None,
               debounce_minutes: float | None = None,
-              now_epoch: float | None = None) -> dict:
+              now_epoch: float | None = None,
+              only_paths: list[str] | None = None) -> dict:
     state_dir = state_dir or default_state_dir()
     backup_root = backup_root or (Path.home() / "backups")
     app = GitHubApp(agent, dry_run=dry_run)
     with repo_lock(state_dir / "muse-repo.lock") as locked:
         if locked is None:
             return {"action": "skip-locked"}
-        cls = classify(repo, agent)
+        cls = classify(repo, agent, only_paths=only_paths)
         rejected = reject_paths(repo, cls["by_writer"].pop("__reject__", []),
                                 backup_root, dry_run)
         quarantine = Quarantine(state_dir)

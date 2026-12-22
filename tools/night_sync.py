@@ -6,6 +6,13 @@ content-sync 差分検知。コアファイル（AGENTS/MEMORY/USER/TOOLS/SOUL/
 IDENTITY）はシェル書込が runtime 禁止のため、ここでは書かず差分を
 JSON で返し、hook が agent を wake して write ツールで同期させる。
 ログ系（decisions/、日次ログ）は同期対象外（追記のみ、正本は各agent）。
+alignment 継続 publish: 夜間job生成の
+~/dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md を secret scan・
+shrink guard 付きで agents/<agent>/alignment/SYNTHESIS.md へ ingest し、
+pull が ff 成功（HEAD=remote main）した回だけ sync_daemon の scoped
+publish（only_paths）で commit・sync PR 化する。内容は各自別で共通化
+しない（共通化するのは配管のみ）。SUMMARY 注入（alignment_summary
+enabled 化）は注入経路の実証が先のため対象外。
 
 スロット判定（#51）: 固定時刻帯は config/hooks.yaml の
 muse-brain-night-sync slot（daily_fixed）が正本。window_start 以降の
@@ -70,6 +77,52 @@ def pull_ff(repo: Path, agent: str) -> dict:
             "head": after[:7]}
 
 
+ALIGNMENT_SOURCE_REL = "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md"
+
+
+def alignment_publish(repo: Path, home: Path, agent: str,
+                      pull_action: str, publish_fn=None) -> dict:
+    """夜間生成 alignment SYNTHESIS を repo へ継続 publish する。
+
+    - 差分なし / 生成元なしは無言（action ok / skip-no-source）。
+    - pull が ff 成功していない回（分岐・fetch失敗・Appなし）は
+      ローカル commit を PR に巻き込む恐れがあるため ingest もしない。
+    - secret ヒット・shrink guard は ingest 側で止め、needs_agent で
+      wake して本人/agent に確認させる（自動では出さない）。
+    """
+    rel = f"agents/{agent}/alignment/SYNTHESIS.md"
+    src = home / ALIGNMENT_SOURCE_REL
+    if not src.is_file():
+        return {"action": "skip-no-source", "path": rel}
+    dest = repo / rel
+    data = src.read_bytes()
+    if dest.is_file() and dest.read_bytes() == data:
+        return {"action": "ok", "path": rel}
+    if pull_action not in {"pulled", "up-to-date"}:
+        return {"action": "skip-pull-not-clean", "path": rel,
+                "pull_action": pull_action, "needs_agent": True}
+    import postprocess
+    try:
+        ingested = postprocess.ingest(repo, agent, "alignment", data)
+    except ValueError as e:
+        return {"action": "blocked", "path": rel, "error": str(e),
+                "needs_agent": True}
+    if ingested.get("blocked"):
+        return {"action": "blocked", "path": rel,
+                "blocked": ingested["blocked"],
+                "warning": ingested.get("warning"), "needs_agent": True}
+    if rel not in (ingested.get("changed") or []):
+        return {"action": "ok", "path": rel}
+    if publish_fn is None:
+        from sync_daemon import run_cycle
+        publish_fn = lambda: run_cycle(repo, agent, now=True,
+                                       only_paths=[rel])  # noqa: E731
+    published = publish_fn()
+    return {"action": "published", "path": rel, "publish": published,
+            "needs_agent": published.get("action") not in
+            {"cycle-done", "skip-locked"}}
+
+
 def calendar_status(repo: Path, home: Path, agent: str,
                     today: str | None = None) -> dict:
     """当日の成果（decisions/ の当日記録）があるのにカレンダー未記録なら検知。
@@ -114,8 +167,11 @@ def night_sync(repo: Path, home: Path, agent: str,
     result["core_diffs"] = [r["key"] for r in rows
                             if r.get("action") in DIFF_ACTIONS]
     result["calendar"] = calendar_status(repo, home, agent, today=today)
+    result["alignment"] = alignment_publish(
+        repo, home, agent, result["pull"]["action"])
     result["needs_agent"] = bool(result["core_diffs"]) or \
         result["calendar"]["missing_suspected"] or \
+        bool(result["alignment"].get("needs_agent")) or \
         result["pull"]["action"] in {"fetch-failed", "not-ff"}
     return result
 
