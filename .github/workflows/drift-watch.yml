@@ -2,8 +2,6 @@ name: drift-watch
 # agent の最新 status（drift / unknown / status 沈黙）を定期確認する。
 # secrets MUSE_BRAIN_ADMIN_TOKEN と vars MUSE_BRAIN_API_BASE が未設定なら skip。
 on:
-  schedule:
-    - cron: "37 */2 * * *"
   workflow_dispatch:
 permissions:
   contents: read
