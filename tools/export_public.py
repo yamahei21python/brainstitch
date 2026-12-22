@@ -77,7 +77,7 @@ EXCLUDES: tuple[tuple[str, str], ...] = (
     ("docs/INTEGRATION-2026-12-20.md", "instance 固有の統合記録で実名を含む"),
     ("docs/COMPOSITION.md", "instance 固有の構成比較で実測値・実名を含む"),
     ("docs/IMPORT-CLEANUP-2026-12-20.md", "instance 固有の取込記録で実パスを含む"),
-    ("tools-dist/last30days/**", "skills/last30days と重複のため除外"),
+    ("tools-dist/last30days/**", "旧複製。instance側に残っていても公開へ再混入させないための防御（正本は skills/last30days）"),
     ("**/__pycache__/**", "生成物"),
     ("*.pyc", "生成物"),
 )

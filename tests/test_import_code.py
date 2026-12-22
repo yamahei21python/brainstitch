@@ -1,11 +1,14 @@
 """tools/import_code.py のテスト（unittest。pytest 不要）。"""
 from __future__ import annotations
 
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -27,7 +30,12 @@ def make_repo(root: Path, files: dict[str, str]) -> Path:
     git(root, "config", "user.name", "test")
     git(root, "config", "user.email", "test@example.invalid")
     git(root, "add", "-A")
-    git(root, "commit", "-qm", "init")
+    # 巻き戻し警告（commit 時刻比較）のテストを時刻依存にしないため固定
+    env = {**os.environ,
+           "GIT_AUTHOR_DATE": "2020-01-01T00:00:00Z",
+           "GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}
+    subprocess.run(["git", "-C", str(root), "commit", "-qm", "init"],
+                   check=True, capture_output=True, env=env)
     return root
 
 
@@ -131,6 +139,85 @@ class ImportCodeTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             (self.target / "tools/tool.py").read_text(), "# uncommitted\n")
+
+    def write_excludes(self, text: str) -> None:
+        path = self.target / import_code.EXCLUDES_FILE_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_exclude_file_loaded_by_default(self):
+        # コメント・空行は無視され、glob 一致パスは対象から外れる
+        self.write_excludes("# 先行改変した tool\n\ntools/tool.py\n")
+        self.assertEqual(import_code.load_exclude_file(self.target),
+                         ("tools/tool.py",))
+        planned = import_code.plan(self.source, self.target)
+        self.assertEqual(planned["excluded"], ["tools/tool.py"])
+        self.assertNotIn("tools/tool.py", planned["selected"])
+        self.assertEqual(planned["updated"], [])
+        import_code.apply(self.source, self.target, planned, "public")
+        self.assertEqual(
+            (self.target / "tools/tool.py").read_text(), "# v1 instance\n")
+        # 除外リスト自体は上書きされない
+        self.assertIn("tools/tool.py",
+                      (self.target / import_code.EXCLUDES_FILE_REL).read_text())
+
+    def test_exclude_file_combines_with_cli_exclude(self):
+        self.write_excludes("docs/**\n")
+        planned = import_code.plan(
+            self.source, self.target, excludes=("tools/new_tool.py",))
+        self.assertEqual(planned["excluded"],
+                         ["docs/guide.md", "tools/new_tool.py"])
+        self.assertEqual(planned["selected"], ["tools/tool.py"])
+
+    def test_ignore_exclude_file(self):
+        self.write_excludes("tools/tool.py\n")
+        planned = import_code.plan(
+            self.source, self.target, use_exclude_file=False)
+        self.assertEqual(planned["excluded"], [])
+        self.assertEqual(planned["updated"], ["tools/tool.py"])
+
+    def make_instance_newer(self) -> None:
+        """instance 側 tools/tool.py の最終 commit を source より新しくする。"""
+        (self.target / "tools/tool.py").write_text("# v1.1 instance newer\n")
+        git(self.target, "add", "tools/tool.py")
+        env = {**os.environ,
+               "GIT_AUTHOR_DATE": "2099-01-01T00:00:00Z",
+               "GIT_COMMITTER_DATE": "2099-01-01T00:00:00Z"}
+        subprocess.run(
+            ["git", "-C", str(self.target), "commit", "-qm", "local newer"],
+            check=True, capture_output=True, env=env)
+
+    def test_newer_instance_file_warns(self):
+        self.make_instance_newer()
+        planned = import_code.plan(self.source, self.target)
+        self.assertEqual([w["path"] for w in planned["warnings"]],
+                         ["tools/tool.py"])
+        # dry-run でも警告が出て、既定では止まらない
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            rc = import_code.main([
+                "--source", str(self.source), "--target", str(self.target),
+                "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("警告", err.getvalue())
+        self.assertIn("tools/tool.py", err.getvalue())
+
+    def test_strict_aborts_on_newer_instance_file(self):
+        self.make_instance_newer()
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            rc = import_code.main([
+                "--source", str(self.source), "--target", str(self.target),
+                "--strict"])
+        self.assertEqual(rc, 1)
+        self.assertIn("警告", err.getvalue())
+        self.assertEqual(
+            (self.target / "tools/tool.py").read_text(),
+            "# v1.1 instance newer\n")
+
+    def test_no_warning_when_instance_not_newer(self):
+        planned = import_code.plan(self.source, self.target)
+        self.assertEqual(planned["warnings"], [])
 
     def test_uncommitted_source_change_not_imported(self):
         (self.source / "tools/tool.py").write_text("# uncommitted v3\n")

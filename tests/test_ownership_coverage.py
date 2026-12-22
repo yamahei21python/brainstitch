@@ -31,7 +31,6 @@ class TestOwnershipCoverage(unittest.TestCase):
                 "connectors-maintainer",
             "tools/example.py": "code-maintainer",
             "tests/test_example.py": "code-maintainer",
-            "tools-dist/last30days/SKILL.md": "dist-maintainer",
             "tools-dist/local-search/local_search.py": "dist-maintainer",
             "tools-registry/example.md": "registry-maintainer",
             "rules/example.md": "docs-maintainer",

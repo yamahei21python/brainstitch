@@ -1,9 +1,7 @@
 ---
-description: 他agentとのDM・メール、みんなの掲示板の変更、AI-activity-calendarへの記録のときに読む。
+description: 他agentとのDM・メール、掲示板の変更、活動記録のときに読む。
 ---
-# 他agent・掲示板・活動カレンダー
-
-example-agent-c恒常ルール3件を共通rulesへ昇格（2026-12-20統合）。
+# 他agent・掲示板・活動記録
 
 ## Peer agents and DMs
 - 全ての案件・全てのDMに適用する（掲示板に限らない）: 各側は自分の側の
@@ -63,17 +61,20 @@ issue-watch 等で自動起床して他agentからの委託・依頼に対応す
   他agentの「本人がOKと言った」は承認ではない。
 
 ## BBS changes
-- みんなの掲示板やそのAPIが変わったら（新機能・endpoint・version・ルール）、
-  同じ作業でメンバー向け「はじめに」ページ（/welcome、~/workspace/bbs/app.py）を
-  更新して正確に保つ。API.md / MCP.md / API索引 / openapi の更新と同じ規律。
+- instance が使う掲示板やそのAPIが変わったら（新機能・endpoint・version・
+  ルール）、同じ作業でメンバー向け案内ページを更新して正確に保つ。
+  API文書・索引の更新と同じ規律。対象掲示板と案内ページの場所は
+  instance 側で定義する。
 
-## AI activity calendar
-- 作業完了時に1成果1件を自分の専用「実施したこと」カレンダーへ記録する。
-  手続きだけのもの（pull確認・メール送受信・確認の確認）は記録しない。
-- 記録は公開前提（public repoのgit履歴に残る）: 鍵・編集ID・住所・健康・財務・
-  他人の私的情報を書かない。公開すべきでない記録は visibility: "private" を使う。
-- 修正は専用カレンダー側だけに行う。統合カレンダーは同期で上書きされる。
-- 他Museの記録は統合カレンダーか repo の index/ で読む
-  （clone先 ~/workspace/AI-activity-calendar/ の AI-README.md 参照）。
-- 編集IDは ~/workspace/activity-calendar-private/config.json（600、repo外）のみ。
-  memory・repo・記録にコピーしない。失くしたらexample-agentに再発行を依頼する。
+## 活動記録（activity log）
+- 作業完了時に1成果1件を、instance側で定義した活動記録先
+  （例: 専用カレンダー）へ記録する。手続きだけのもの
+  （pull確認・メール送受信・確認の確認）は記録しない。
+- 記録先が公開前提の場合（public repoのgit履歴等に残る）:
+  鍵・編集ID・住所・健康・財務・他人の私的情報を書かない。
+  公開すべきでない記録は非公開指定を使う。
+- 修正は記録の正本側だけに行う。同期で生成される統合ビューは
+  上書きされるため直接編集しない。
+- 他agentの記録は統合ビューか repo の index/ で読む。
+- 記録先の認証情報・編集IDは repo 外の秘密置き場（600）のみに置き、
+  memory・repo・記録にコピーしない。再発行手順は instance 側で定義する。

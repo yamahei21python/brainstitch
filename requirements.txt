@@ -11,4 +11,4 @@ cryptography==51.0.1
 # 版 pin は未確定のため、ここでは有効化しない）:
 # - trafilatura: tools-dist/local-search/wrapper.py（install.sh が venv に導入）
 # - playwright, Pillow: skills/imozuru/scripts/ のガイド画像生成のみ
-# - jieba: tools-dist/last30days/ の任意依存（無くても動作する想定）
+# - jieba: skills/last30days/ の任意依存（無くても動作する想定）

@@ -147,7 +147,7 @@ tools:
     doc: last30days.md
     presence:
       - ~/workspace/bin/last30days
-    install_cmd: "repo内 tools-dist/last30days/ を ~/workspace/custom-skills/last30days/ へ複写し wrapper.sh を ~/workspace/bin/last30days へ（X抜き、cookie読取なし）"
+    install_cmd: "repo内 skills/last30days/ を ~/workspace/custom-skills/last30days/ へ複写し、X抜き固定ラッパーを ~/workspace/bin/last30days へ配置（cookie読取なし。手順は last30days.md）"
     verify_cmd: "~/workspace/bin/last30days --help"
     secrets: none
     depends_on: []

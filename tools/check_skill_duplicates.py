@@ -1,9 +1,8 @@
 """skills 正本チェック（#53）。既定は読み取り専用。
 
 実測に基づく正本宣言（docs/skills-canonical.md）:
-- skills/ が skill 文書の正本。tools-dist/ に skill 形（SKILL.md）が
-  あるのは last30days のみで、現時点では tools-dist 側が唯一の実体。
-  skills/ へ複製しない（移行は判断待ち）。
+- skills/ が skill 文書の正本（last30days を含む全 skill）。
+  tools-dist/ に skill 形（SKILL.md）の実体は置かない。
 - バイト同一の複製は下記 DECLARED_PAIRS のみ許容する。正本→生成物の
   向きを固定し、乖離は error。`--write-generated` で正本から再生成できる。
 - managed の認可正本は config/brain.yaml の managed_skills（明示リスト）。

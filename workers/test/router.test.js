@@ -9,7 +9,8 @@ import { createHandler } from "../src/router.js";
 import { createMemoryStore } from "../src/store-memory.js";
 import { sha256Hex, timingSafeEqualHex } from "../src/auth.js";
 import {
-  checkConformance, validateDesired, validateStatusPayload,
+  checkConformance, validateDesired, validateDriftProposal,
+  validateStatusPayload,
 } from "../src/validate.js";
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
@@ -500,4 +501,130 @@ test("per-agent rate limit returns 429 when exceeded", async () => {
     method: "POST", token: "agent-token", body: conformingStatus(),
   }));
   assert.equal(third.status, 429);
+});
+
+test("status payload: unknown fields rejected at every level", async () => {
+  const { handler } = await setup();
+  const cases = [];
+  const top = conformingStatus({ note: "extra" });
+  cases.push(top);
+  const drift = conformingStatus({
+    conformance: "drift",
+    drifts: [{
+      kind: "script", target: "tool.sh", reason: "hash_mismatch",
+      expected_sha256: sha("tool v1"), actual_sha256: null, memo: "x",
+    }],
+  });
+  cases.push(drift);
+  const measured = conformingStatus();
+  measured.measured.extra = [];
+  cases.push(measured);
+  const script = conformingStatus();
+  script.measured.scripts[0].size = 123;
+  cases.push(script);
+  const core = conformingStatus();
+  core.measured.core_files[0].owner = "x";
+  cases.push(core);
+  const hook = conformingStatus();
+  hook.measured.hooks[0].command = "x";
+  cases.push(hook);
+  const client = conformingStatus({ client: { version: "0.1.0", host: "x" } });
+  cases.push(client);
+  for (const payload of cases) {
+    assert.match(validateStatusPayload(payload), /unknown field/);
+    const res = await handler(req("/v1/status", {
+      method: "POST", token: "agent-token", body: payload,
+    }));
+    assert.equal(res.status, 400);
+  }
+});
+
+test("status payload: real client shape accepted, lengths still enforced", () => {
+  // tools/client_measure.py build_status / measure_local の実フィールド
+  const real = conformingStatus({
+    desired_source: "api",
+    client: { version: "0.1.0", platform: "Linux" },
+  });
+  real.measured.scripts[0].location = "repo";
+  real.measured.scripts[0].is_symlink = false;
+  real.measured.core_files[0].method = "symlink";
+  real.measured.core_files[0].location = "home";
+  real.measured.core_files[0].is_symlink = true;
+  assert.equal(validateStatusPayload(real), null);
+
+  const longReason = conformingStatus({
+    conformance: "drift",
+    drifts: [{
+      kind: "script", target: "tool.sh", reason: "x".repeat(129),
+      expected_sha256: null, actual_sha256: null,
+    }],
+  });
+  assert.match(validateStatusPayload(longReason), /reason invalid/);
+  const longTarget = conformingStatus({
+    conformance: "drift",
+    drifts: [{
+      kind: "script", target: "x".repeat(513), reason: "hash_mismatch",
+      expected_sha256: null, actual_sha256: null,
+    }],
+  });
+  assert.match(validateStatusPayload(longTarget), /kind\/target invalid/);
+});
+
+test("drift-proposal and desired: unknown fields rejected", () => {
+  assert.match(
+    validateDriftProposal({
+      agent: "TestMuse", kind: "script", target: "tool.sh", memo: "x",
+    }),
+    /unknown field/,
+  );
+  assert.match(
+    validateDriftProposal({
+      agent: "TestMuse", kind: "script", target: "tool.sh",
+      reason: "x".repeat(501),
+    }),
+    /reason invalid/,
+  );
+  const desired = JSON.parse(JSON.stringify(DESIRED));
+  desired.extra = true;
+  assert.match(validateDesired(desired), /unknown field/);
+  const desiredHook = JSON.parse(JSON.stringify(DESIRED));
+  desiredHook.hooks[0].command = "x";
+  assert.match(validateDesired(desiredHook), /unknown field/);
+  // desired_state.py の実フィールドは通る
+  const realDesired = JSON.parse(JSON.stringify(DESIRED));
+  realDesired.dirty = false;
+  realDesired.hooks[0].execution = "local";
+  realDesired.hooks[0].centralized = false;
+  realDesired.hooks[0].script = "heal.sh";
+  realDesired.hooks[0].script_path = "tools-dist/hooks/heal.sh";
+  realDesired.hooks[0].monitored_by_heartbeat = true;
+  realDesired.hooks[0].wake_summary = "heal";
+  realDesired.core_files[0].source = "AGENTS.md";
+  realDesired.core_files[0].enabled = true;
+  assert.equal(validateDesired(realDesired), null);
+});
+
+test("GET desired/status are rate limited per agent", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+    desired: { TestMuse: DESIRED },
+  });
+  const handler = createHandler({
+    store, adminTokenHash: sha("admin-token"), rateLimitPerMin: 2,
+    now: () => new Date("2026-12-21T00:02:00Z"),
+  });
+  assert.equal(
+    (await handler(req("/v1/desired?agent=TestMuse",
+      { token: "agent-token" }))).status, 200);
+  assert.equal(
+    (await handler(req("/v1/status?agent=TestMuse",
+      { token: "agent-token" }))).status, 200);
+  assert.equal(
+    (await handler(req("/v1/desired?agent=TestMuse",
+      { token: "agent-token" }))).status, 429);
+  // admin は免除、health は公開のまま
+  assert.equal(
+    (await handler(req("/v1/desired?agent=TestMuse",
+      { token: "admin-token" }))).status, 200);
+  assert.equal((await handler(req("/v1/health"))).status, 200);
 });

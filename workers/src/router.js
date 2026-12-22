@@ -216,7 +216,11 @@ export function createHandler({
 
       const auth = await authenticate(request, url, rawBody);
       if (!auth) return json(401, { error: "unauthorized" });
-      if (request.method === "POST" || request.method === "DELETE") {
+      // 書き込み系に加え、GET の desired/status も agent 単位で制限する
+      // （admin は enforceRateLimit 内で免除。health は公開のため対象外）。
+      if (request.method === "POST" || request.method === "DELETE"
+          || (request.method === "GET"
+              && (path === "/v1/desired" || path === "/v1/status"))) {
         await enforceRateLimit(auth);
       }
 
