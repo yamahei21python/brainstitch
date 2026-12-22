@@ -49,6 +49,18 @@ class CuratorWorkflowTest(unittest.TestCase):
         else:
             self.assertNotIn("schedule", triggers)
 
+    def test_instance_guard_skips_public_repo(self):
+        # 実データ（agents/）が無い public repo で dispatch されても
+        # 生成物を commit しないガードが、curate より前にあり、
+        # 以降の step がガード結果で条件付けされている。
+        steps = self.data["jobs"]["curator"]["steps"]
+        guard_at = next(i for i, st in enumerate(steps)
+                        if st.get("id") == "guard")
+        self.assertIn("[ -d agents ]", steps[guard_at]["run"])
+        for st in steps[guard_at + 1:]:
+            self.assertEqual(st.get("if"),
+                             "steps.guard.outputs.is_instance == 'true'")
+
     def test_minimal_permissions_and_concurrency(self):
         self.assertEqual(self.data["permissions"], {"contents": "write"})
         self.assertEqual(self.data["concurrency"]["group"], "curator")

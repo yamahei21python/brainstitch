@@ -172,6 +172,12 @@ _FILE_ALLOWLIST: tuple[tuple[str, str, str], ...] = (
      "テスト用ダミー値"),
     ("skills/last30days/scripts/test_device_auth.py", "secret[password_assign]",
      "テスト用ダミー値"),
+    ("skills/imozuru/scripts/_core.py", "secret[password_assign]",
+     "裸クエリ形式の説明コメント内のダミー例示（実値ではない）"),
+    ("skills/imozuru/scripts/access.py", "ipv4_public",
+     "SSRF ガードのモック resolver が返す固定IP（実ホストではない）"),
+    ("skills/imozuru/scripts/scholar.py", "ipv4_public",
+     "SSRF ガードのモック resolver が返す固定IP（実ホストではない）"),
     ("tests/test_adoption.py", "sanitize_residue",
      "混入を禁止するガード用パターン自体"),
 )

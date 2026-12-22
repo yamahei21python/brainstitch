@@ -4,6 +4,8 @@
 外部ネットワーク・write は行わず、次を決定論的に確認する:
 - 必須ファイル（config/hooks.yaml, ownership.yaml, tools/validate.py 等）
 - hook 正本と生成物の一致（tools/hooks_config.py）
+- hook 正本と実登録（~/hooks/definitions/*.json）の乖離（warn。
+  再登録はしない。delivery 先・prompt 本文は出力しない）
 - validate（repo-only）と secret scan
 - Python 依存（yaml 必須 / cryptography は App 経路のため warn）
 - instance 設定（config/brain.yaml / hosts.yaml）と agent 骨格（任意）
@@ -13,6 +15,7 @@ exit: 0=error なし / 1=error あり。warning は失敗にしない。
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -48,7 +51,118 @@ def _counts(rows: list[dict]) -> dict:
     return out
 
 
-def diagnose(repo: Path, agent: str | None = None) -> dict:
+def _prompt_matches(template: str, actual: object,
+                    agent: str | None) -> bool:
+    """実登録 prompt が正本 wake_prompt と一致するか。
+
+    agent 名が分かれば {agent} を置換して厳密比較する。不明な場合は
+    {agent} をワイルドカードとして前後一致で見る（旧短文版のような
+    全文差し替えは不一致になる）。
+    """
+    if not isinstance(actual, str):
+        return False
+    if agent:
+        return actual == template.replace("{agent}", agent)
+    parts = template.split("{agent}")
+    if len(parts) == 1:
+        return actual == template
+    if not actual.startswith(parts[0]) or not actual.endswith(parts[-1]):
+        return False
+    pos = len(parts[0])
+    for mid in parts[1:-1]:
+        idx = actual.find(mid, pos)
+        if idx < 0:
+            return False
+        pos = idx + len(mid)
+    return pos <= len(actual) - len(parts[-1])
+
+
+def hook_registration_rows(repo: Path, agent: str | None = None,
+                           hooks_dir: Path | None = None) -> list[dict]:
+    """config/hooks.yaml 正本と実登録 definitions の差分を warn 行で返す。
+
+    hooks_dir 省略時は ~/hooks を見る。definitions が無い環境
+    （公開 clone の CI 等）では未検証として warn 1 行だけ出す。
+    prompt 本文・delivery 先は出さず、長さと hash 先頭だけを示す。
+    """
+    repo = Path(repo)
+    base = Path(hooks_dir).expanduser() if hooks_dir else Path.home() / "hooks"
+    defs_dir = base / "definitions"
+    rows: list[dict] = []
+
+    def add(level: str, name: str, detail: str = "") -> None:
+        rows.append({"level": level, "name": name, "detail": detail})
+
+    hooks, errors = hooks_config.load_hooks(repo)
+    if errors:
+        return rows  # 正本自体の error は hooks_config 行で報告済み
+    if not defs_dir.is_dir():
+        add("warn", "hook registration",
+            f"実登録が見つからないため未検証: {defs_dir}")
+        return rows
+    known = set()
+    for h in hooks:
+        hid = h["id"]
+        known.add(hid)
+        central = h.get("execution", "local") == "central"
+        path = defs_dir / f"{hid}.json"
+        if not path.is_file():
+            if central:
+                add("ok", f"hook registration {hid}",
+                    "central: 実登録なし（正しい）")
+            else:
+                add("warn", f"hook registration {hid}",
+                    "実登録なし（未登録）")
+            continue
+        try:
+            reg = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            add("warn", f"hook registration {hid}",
+                f"定義JSONが読めない: {exc}")
+            continue
+        diffs: list[str] = []
+        enabled = reg.get("enabled")
+        if central and enabled:
+            diffs.append("central なのに enabled（停止が必要）")
+        if not central and not enabled:
+            diffs.append("enabled=false（停止中）")
+        poll = reg.get("poll_interval_secs")
+        if poll != h["poll_sec"]:
+            diffs.append(f"poll 実登録{poll}秒/正本{h['poll_sec']}秒")
+        prompt = reg.get("prompt")
+        if not _prompt_matches(h["wake_prompt"], prompt, agent):
+            plen = len(prompt) if isinstance(prompt, str) else -1
+            digest = (hashlib.sha256(prompt.encode()).hexdigest()[:12]
+                      if isinstance(prompt, str) else "-")
+            diffs.append(
+                f"wake_prompt 不一致（実登録{plen}字 sha256:{digest} / "
+                f"正本{len(h['wake_prompt'])}字）")
+        script_path = reg.get("script_path")
+        if not isinstance(script_path, str) \
+                or Path(script_path).name != h["script"]:
+            diffs.append(f"script_path 不一致（正本 {h['script']}）")
+        else:
+            real = Path(script_path).expanduser()
+            canon = repo / hooks_config.SCRIPTS_DIR_REL / h["script"]
+            if not real.is_file():
+                diffs.append("script 実体が無い")
+            elif canon.is_file() and real.read_bytes() != canon.read_bytes():
+                diffs.append("script 本文が正本と不一致")
+        if diffs:
+            add("warn", f"hook registration {hid}", "; ".join(diffs))
+        else:
+            add("ok", f"hook registration {hid}",
+                "central: 停止済み・正本一致" if central else "正本一致")
+    for path in sorted(defs_dir.glob("muse-brain-*.json")):
+        if path.stem not in known:
+            add("warn", f"hook registration {path.stem}",
+                "正本に無い実登録（余剰）")
+    return rows
+
+
+def diagnose(repo: Path, agent: str | None = None,
+             hooks_dir: Path | None = None,
+             check_hook_registration: bool = True) -> dict:
     repo = Path(repo)
     rows: list[dict] = []
 
@@ -77,6 +191,9 @@ def diagnose(repo: Path, agent: str | None = None) -> dict:
                 add("error", "hooks_config", e)
         else:
             add("ok", "hooks_config")
+
+    if check_hook_registration and (repo / "config" / "hooks.yaml").is_file():
+        rows.extend(hook_registration_rows(repo, agent, hooks_dir))
 
     if (repo / "tools" / "validate.py").is_file():
         res = validate_repo(repo, repo_only=True, agent=agent or "example-agent")
@@ -197,9 +314,15 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="repo/instance doctor")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--agent", default=None)
+    ap.add_argument("--hooks-dir", default=None,
+                    help="実登録の置き場（既定 ~/hooks）")
+    ap.add_argument("--no-hook-registration", action="store_true",
+                    help="実登録との乖離チェックを行わない")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    result = diagnose(Path(args.repo), args.agent)
+    result = diagnose(Path(args.repo), args.agent,
+                      Path(args.hooks_dir) if args.hooks_dir else None,
+                      not args.no_hook_registration)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

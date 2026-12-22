@@ -266,6 +266,65 @@ class TestHttpSendTransport(unittest.TestCase):
         self.assertIn("GET /v1/desired: network error", str(ctx.exception))
         self.assertNotIn("tok-secret", str(ctx.exception))
 
+    def _redirect_fake(self, locations):
+        fake = mock.Mock()
+        fake.RequestException = type("RequestException", (Exception,), {})
+        responses = []
+        for loc in locations:
+            resp = mock.Mock(status_code=302, content=b"")
+            resp.headers = {"Location": loc}
+            responses.append(resp)
+        final = mock.Mock(status_code=200, content=b'{"ok": true}')
+        final.headers = {}
+        responses.append(final)
+        fake.request.side_effect = responses
+        return fake
+
+    _SENSITIVE = {"Authorization": "Bearer <redacted>",
+                  "X-Brain-Signature": "sha256=x",
+                  "X-Brain-Timestamp": "1", "X-Brain-Nonce": "n",
+                  "If-None-Match": '"e1"', "Accept": "application/json"}
+
+    def test_redirect_cross_origin_strips_auth_and_signature(self):
+        fake = self._redirect_fake(["https://other.invalid/v1/desired"])
+        with mock.patch.object(client_core, "requests", fake):
+            code, _h, _b = client._http_send(
+                "GET", "https://example.invalid/v1/desired?agent=X",
+                dict(self._SENSITIVE), None, 5.0)
+        self.assertEqual(code, 200)
+        first, second = fake.request.call_args_list
+        self.assertFalse(first.kwargs["allow_redirects"])
+        self.assertIn("Authorization", first.kwargs["headers"])
+        for key in ("Authorization", "X-Brain-Signature",
+                    "X-Brain-Timestamp", "X-Brain-Nonce", "If-None-Match"):
+            self.assertNotIn(key, second.kwargs["headers"])
+        self.assertIn("Accept", second.kwargs["headers"])
+
+    def test_redirect_same_origin_keeps_auth_strips_signature(self):
+        fake = self._redirect_fake(["/v2/desired"])
+        with mock.patch.object(client_core, "requests", fake):
+            client._http_send(
+                "GET", "https://example.invalid/v1/desired",
+                dict(self._SENSITIVE), None, 5.0)
+        second = fake.request.call_args_list[1]
+        self.assertIn("Authorization", second.kwargs["headers"])
+        self.assertNotIn("X-Brain-Signature", second.kwargs["headers"])
+
+    def test_network_error_hides_url_query_and_proxy(self):
+        fake = self._fake_requests(
+            exc="proxy http://user:pass@proxy.invalid:8080 failed for "
+                "https://example.invalid/v1/desired?agent=SecretAgent")
+        with mock.patch.object(client_core, "requests", fake):
+            with self.assertRaises(client.ClientError) as ctx:
+                client._http_send(
+                    "GET", "https://example.invalid/v1/desired?agent=X",
+                    {}, None, 5.0)
+        msg = str(ctx.exception)
+        self.assertIn("GET /v1/desired: network error", msg)
+        for leaked in ("proxy.invalid", "SecretAgent", "user:pass",
+                       "example.invalid"):
+            self.assertNotIn(leaked, msg)
+
     def test_urllib_fallback_when_requests_missing(self):
         with _Server() as srv, mock.patch.object(client_core, "requests", None):
             cfg = client.Config(

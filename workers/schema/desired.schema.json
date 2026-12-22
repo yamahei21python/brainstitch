@@ -2,46 +2,177 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "muse-brain desired state",
   "type": "object",
-  "required": ["schema", "agent", "commit", "hooks", "core_files", "scripts"],
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "agent",
+    "commit",
+    "hooks",
+    "core_files",
+    "scripts"
+  ],
   "properties": {
-    "schema": {"enum": [1, 2]},
-    "agent": {"type": "string", "minLength": 1, "maxLength": 64},
-    "commit": {"type": "string", "minLength": 7, "maxLength": 128},
-    "dirty": {"type": ["boolean", "null"]},
+    "schema": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "commit": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 128
+    },
+    "dirty": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "generated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
     "hooks": {
       "type": "array",
+      "maxItems": 500,
       "items": {
         "type": "object",
-        "required": ["id", "poll_sec", "script_sha256"],
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "poll_sec",
+          "script_sha256"
+        ],
         "properties": {
-          "id": {"type": "string", "minLength": 1},
-          "poll_sec": {"type": "integer", "minimum": 1},
-          "script_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "execution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "centralized": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "poll_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "script_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "script_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "monitored_by_heartbeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "wake_summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          }
         }
       }
     },
     "scripts": {
       "type": "array",
+      "maxItems": 500,
       "items": {
         "type": "object",
-        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
         "properties": {
-          "path": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
         }
       }
     },
     "core_files": {
       "type": "array",
+      "maxItems": 500,
       "items": {
         "type": "object",
-        "required": ["key", "sha256", "method"],
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "sha256",
+          "method"
+        ],
         "properties": {
-          "key": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "method": {"enum": ["symlink", "copy", "hot"]},
-          "source": {"type": "string", "minLength": 1},
-          "enabled": {"type": "boolean"}
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "method": {
+            "enum": [
+              "symlink",
+              "copy",
+              "hot"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
         }
       }
     }

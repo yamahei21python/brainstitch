@@ -3,7 +3,7 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 ---
 # docs 索引（現行 / 記録の分離）
 
-既存文書は移動・削除せず、ここで分類する（2026-12-21 時点）。
+既存文書は移動・削除せず、ここで分類する（2026-12-23 時点）。
 「現行」は今も従うルール・手順、「記録」は当時の判断・実測の保存であり、
 現行ルールの根拠として引用しない。
 
@@ -18,8 +18,9 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 | [email-triage.md](email-triage.md) | email 方針（確定済み） |
 | [hosts.md](hosts.md) | host 棚卸し（`config/hosts.yaml` の解説） |
 | [timestamps.md](timestamps.md) | 時刻・hash 規則 |
-| [SKILLS-SWITCH.md](SKILLS-SWITCH.md) | skills 正本切替の手順。切替完了後は「記録」へ移す |
-| [COMMONIZE-NEXT.md](COMMONIZE-NEXT.md) | 追加共通化候補の判断材料。決定後は「記録」へ移す |
+| [adoption-guide.md](adoption-guide.md) | 各 agent の導入手順（配布スクリプト・hook 登録） |
+| [central-architecture.md](central-architecture.md) | 中央実行基盤（git 正本・Actions・Workers 同期 API）の構成 |
+| [skills-canonical.md](skills-canonical.md) | skills / tools-dist の正本一本化と managed 定義の正 |
 | [semantic-lane.md](semantic-lane.md) | 意味的統合レーンの設計メモ（提案補助は `tools/semantic_lane.py`） |
 | [skills-metadata.md](skills-metadata.md) | skill.yaml 正規化計画（Phase 1） |
 
@@ -27,9 +28,11 @@ description: docs/ の各文書が現行ルールか過去の記録かを確認�
 
 | 文書 | 内容 |
 |---|---|
-| `docs/COMPOSITION.md`（非公開） | 構成比較と最適構成案（2026-12-20、instance 固有の実測値を含むため未同梱） |
-| `docs/INTEGRATION-2026-12-20.md`（非公開） | 統合で取り込んだもの・捨てたものの記録（実名を含むため公開ツリーには未同梱） |
-| `docs/IMPORT-CLEANUP-2026-12-20.md`（非公開） | import/ 整理で削除したファイルと移動先の記録（instance パスを含むため未同梱） |
+| [SKILLS-SWITCH.md](SKILLS-SWITCH.md) | skills 正本切替の準備記録（2026-12-20 実測）。切替手順の現行正本ではない |
+| [COMMONIZE-NEXT.md](COMMONIZE-NEXT.md) | 追加共通化候補の調査記録（2026-12-20 実測）。候補の現況は各正本文書で確認する |
+
+instance 固有の記録文書（実名・実測値・実パスを含むもの）は
+公開ツリーに同梱しないため、ここには載せない。
 
 ## 実施記録ルールの置き場
 

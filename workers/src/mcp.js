@@ -5,6 +5,8 @@
 //
 // deps: { getDesired(agent), reportStatus(payload), checkConformance(agent),
 //         getStatusHistory(agent, limit) }
+
+import { WORKER_VERSION } from "./version.js";
 // 認証・権限確認は呼び出し側（router）が済ませ、auth を渡す。
 
 export const MCP_TOOLS = [
@@ -85,7 +87,7 @@ export async function handleMcpMessage(message, deps) {
         return rpcResult(id, {
           protocolVersion: params?.protocolVersion ?? PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "muse-brain-sync", version: "0.1.0" },
+          serverInfo: { name: "muse-brain-sync", version: WORKER_VERSION },
         });
       case "notifications/initialized":
       case "notifications/cancelled":

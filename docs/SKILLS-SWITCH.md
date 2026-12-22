@@ -3,6 +3,8 @@ description: custom-skillsをmuse-brain正本へ切替える手順とリスク�
 ---
 # skills切替準備（2026-12-20 実測）
 
+> 記録文書（2026-12-20 実測時点の instance 記録）。現行ルールの根拠として引用しない。分類は docs/INDEX.md 参照。
+
 ## 差分一覧
 - repo skills/ 25本（2026-12-22 実測。ローカル custom-skills との差分は切替時に再実測する）
 - repoのみ: agent_liaison_email、local_transit_in_trip（他agent由来、切替で増える）

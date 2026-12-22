@@ -8,6 +8,7 @@ status には hash とメタデータのみ（本文は API が拒否する）�
 
 ## 構成
 
+- `workers/src/version.js` — コード版 `WORKER_VERSION` の単一正本（health / MCP / package.json が一致）
 - `workers/src/router.js` — REST + MCP ルーティング（store 注入でテスト可能）
 - `workers/src/validate.js` — payload 検証・サーバ側乖離照合（純粋関数）
 - `workers/src/auth.js` — Bearer トークンの sha256 照合（hash のみ保存）
@@ -97,3 +98,44 @@ node --test workers/test/*.test.js         # Workers 側
 
 実 ID・secret は commit しない。`wrangler.toml` はプレースホルダのまま保つ。
 デプロイ結果の確認は `worker_admin.py summary` と `/v1/health`。
+
+## デプロイ状態の判別（version 連動）
+
+- コード版の単一正本は `workers/src/version.js` の `WORKER_VERSION`。
+  `/v1/health` の `version`、MCP `serverInfo.version`、
+  `workers/package.json` の `version` はすべてこれに一致する
+  （workers テストが一致を検証する）。
+- 更新ルール: `workers/src/` 配下を変更する PR では必ず
+  `WORKER_VERSION` と `package.json` を bump する（API 追加・互換を
+  壊す変更は minor、修正のみは patch）。bump しないと本番がどの
+  コードか health から判別できない。
+- `deploy_worker.py --apply` 成功時は、repo 外のデプロイ記録
+  （既定 `~/.local/state/brainstitch/deploy-log.jsonl`、
+  `--deploy-log <path>` / 環境変数 `BRAINSTITCH_DEPLOY_LOG` で変更可）
+  に日時・commit・version・worker 名・staging/dirty を JSONL で
+  1 行追記する。rollback も記録する（version は不明のため null）。
+  dirty な worktree からの `--apply` は記録の commit が実内容を
+  表さないため既定で拒否する（`--allow-dirty` 明示時のみ許可し、
+  記録に `dirty: true` が残る）。
+- 判別手順: `curl <API base>/v1/health` の `version` を、デプロイ記録の
+  最新行（version / commit / 日時）と、対象 commit の
+  `workers/src/version.js` に突き合わせる。一致すればその commit が
+  本番。health の version が記録より古ければ未デプロイ、新しければ
+  記録外のデプロイ（手動 `wrangler deploy` 等）を疑う。
+
+## workflow の順序と前提
+
+- `publish-desired`: curator 完了（`workflow_run`）後に main 先端を
+  checkout して配布する。schedule（6h 毎）は curator 失敗・無効化時の
+  保険として残す（publish は冪等、concurrency で直列化）。
+  secrets 未設定（public repo）では skip する。実 ID 入り wrangler
+  config は repo 外（`$RUNNER_TEMP`）に生成し、worktree を dirty に
+  しない（`--allow-dirty` は使わない）。
+- `drift-watch`: 定期実行は instance（private）側のみ。public 側は
+  schedule なしの手動 dispatch のみ（雛形）。前提は secret
+  `MUSE_BRAIN_ADMIN_TOKEN`（admin トークン平文）と vars
+  `MUSE_BRAIN_API_BASE`。Worker 側は hash のみ
+  （secret `ADMIN_TOKEN_SHA256`）を保持し、平文は GitHub secret と
+  repo 外保管に限る。未設定時は skip する。
+- `curator`（public 側）: 実データ（`agents/`）が無い repo では
+  instance ガードで早期終了し、生成物を commit しない。

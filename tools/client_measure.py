@@ -140,6 +140,11 @@ def detect_drift(desired: dict, measured: dict) -> list[dict]:
 
     measured_core = {c["key"]: c for c in measured["core_files"]}
     for core in desired["core_files"]:
+        # enabled: false（content-sync 無効）の core は同期対象外。
+        # home 側が正本と違って当然のため drift にしない
+        # （MEMORY/alignment 等の恒常 drift 防止。修復側も同様に除外）。
+        if core.get("enabled") is False:
+            continue
         m = measured_core.get(core["key"], {})
         if not m.get("exists"):
             add("core_file", core["key"], "missing", core["sha256"], None)

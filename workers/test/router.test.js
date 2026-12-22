@@ -5,7 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 
-import { createHandler } from "../src/router.js";
+import { readFileSync } from "node:fs";
+
+import { API_VERSION, createHandler } from "../src/router.js";
+import { WORKER_VERSION } from "../src/version.js";
 import { createMemoryStore } from "../src/store-memory.js";
 import { sha256Hex, timingSafeEqualHex } from "../src/auth.js";
 import {
@@ -80,7 +83,16 @@ test("health is public, everything else requires auth", async () => {
   const { handler } = await setup();
   const health = await handler(req("/v1/health"));
   assert.equal(health.status, 200);
-  assert.equal((await health.json()).ok, true);
+  const healthBody = await health.json();
+  assert.equal(healthBody.ok, true);
+  // health の version は version.js の単一正本と一致する（デプロイ判別用）
+  assert.equal(healthBody.version, WORKER_VERSION);
+  assert.match(WORKER_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.equal(API_VERSION, WORKER_VERSION);
+  // package.json の version も正本に一致させる（bump 漏れ検出）
+  const pkg = JSON.parse(readFileSync(
+    new URL("../package.json", import.meta.url), "utf-8"));
+  assert.equal(pkg.version, WORKER_VERSION);
 
   assert.equal((await handler(req("/v1/desired?agent=TestMuse"))).status, 401);
   assert.equal(

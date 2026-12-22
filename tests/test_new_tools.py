@@ -242,6 +242,57 @@ class TestDeployWorker(unittest.TestCase):
             "--kv-id", "af72eae4e1254dffbce1074627ea2963", "--rollback"])
         self.assertEqual(rc, 0)
 
+    def test_worker_version_single_source(self):
+        import re as _re
+        version = deploy_worker.read_worker_version(REPO_ROOT)
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        pkg = json.loads((REPO_ROOT / "workers" / "package.json").read_text())
+        self.assertEqual(pkg["version"], version)
+        router = (REPO_ROOT / "workers" / "src" / "router.js").read_text()
+        self.assertIn("WORKER_VERSION", router)
+        self.assertNotIn(_re.escape(version), router.replace(
+            "version.js", ""))  # router に版数を直書きしない
+
+    def test_deploy_apply_writes_record_dry_run_does_not(self):
+        with tempfile.TemporaryDirectory() as td:
+            token_file = Path(td) / "admin.token"
+            token_file.write_text("tok\n")
+            log = Path(td) / "state" / "deploy-log.jsonl"
+            ids = ("a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+                   "af72eae4e1254dffbce1074627ea2963")
+            dry = deploy_worker.deploy(REPO_ROOT, *ids, token_file,
+                                       deploy_log=log)
+            self.assertEqual(dry["version"],
+                             deploy_worker.read_worker_version(REPO_ROOT))
+            self.assertFalse(log.exists())
+            state = {"commit": "abc123", "dirty": False}
+            with mock.patch.object(deploy_worker, "_run", return_value=""), \
+                    mock.patch.object(deploy_worker, "git_state",
+                                      return_value=state):
+                result = deploy_worker.deploy(
+                    REPO_ROOT, *ids, token_file, apply=True, deploy_log=log)
+            self.assertTrue(result["deployed"])
+            record = json.loads(log.read_text().strip())
+            self.assertEqual(record["action"], "deploy")
+            self.assertEqual(record["version"], dry["version"])
+            self.assertEqual(record["commit"], "abc123")
+            self.assertEqual(record["dirty"], False)
+            self.assertIn("ts", record)
+            self.assertNotIn("tok", log.read_text())
+
+    def test_deploy_apply_refuses_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as td:
+            token_file = Path(td) / "admin.token"
+            token_file.write_text("tok\n")
+            with mock.patch.object(
+                    deploy_worker, "git_state",
+                    return_value={"commit": "abc123", "dirty": True}):
+                with self.assertRaises(ValueError):
+                    deploy_worker.deploy(
+                        REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
+                        "af72eae4e1254dffbce1074627ea2963", token_file,
+                        apply=True, deploy_log=Path(td) / "log.jsonl")
+
     def test_read_admin_hash(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "tok"

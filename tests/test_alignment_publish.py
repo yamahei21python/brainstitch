@@ -46,6 +46,12 @@ class AlignmentPublishTest(unittest.TestCase):
             self.assertEqual(result["action"], "skip-pull-not-clean")
             self.assertTrue(result["needs_agent"])
             self.assertIn("old synthesis", dest.read_text(encoding="utf-8"))
+            # ローカル ahead も同様に止める（ahead 全 commit の巻き込み防止）
+            result = night_sync.alignment_publish(repo, home, AGENT,
+                                                  "ahead")
+            self.assertEqual(result["action"], "skip-pull-not-clean")
+            self.assertTrue(result["needs_agent"])
+            self.assertIn("old synthesis", dest.read_text(encoding="utf-8"))
 
     def test_publish_ingests_and_calls_scoped_publish(self):
         with tempfile.TemporaryDirectory() as td:

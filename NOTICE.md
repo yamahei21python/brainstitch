@@ -22,7 +22,7 @@ frontmatter）が正本であり、本ファイルはその索引である。
 | `tools-dist/local-search/` | SearXNG（検索基盤） | AGPL-3.0（上流リポジトリ表示） | `install.sh` が導入時に上流ソースを取得する。本リポジトリには設定ファイルと自前 wrapper のみ同梱し、SearXNG 本体は同梱しない。改変してネットワーク提供する場合は AGPL-3.0 の条件に従うこと |
 | `tools-dist/local-search/` | trafilatura（本文抽出） | Apache-2.0（v1.8.0 以降。上流表示） | `install.sh` が pip で取得する。同梱しない |
 | `tools-registry/` 記載の各種ツール | age / rtk / yt-dlp / cloudflared / uv / context-mode 等のバイナリ・パッケージ | 各上流ライセンスに従う（個別表示は**未確認**） | バイナリ自体は同梱せず、各環境で公式配布から取得する運用。取得元は各 `<name>.md` に記載 |
-| `requirements.txt` | PyYAML / cryptography | 各上流ライセンスに従う | 本体コードの Python 依存。同梱しない |
+| `requirements.txt` | PyYAML / cryptography / requests | requests は Apache-2.0（上流表示）。他は各上流ライセンスに従う | 本体コードの Python 依存。同梱しない。requests は `tools/client_core.py` の HTTP transport（proxy 経由で urllib が大きい応答を切る環境向け。無ければ urllib へ縮退する任意依存だが、正式環境用に requirements へ入れる） |
 
 ## 自前と推定されるもの（出所記録なし）
 
