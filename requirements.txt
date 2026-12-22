@@ -7,7 +7,7 @@
 # 版は CI（validate-audit.yml / validate-pr.yml）と
 # tools-registry/registry.yaml（muse-brain-venv）の pin に合わせる。
 # それ以外は標準ライブラリのみ。
-PyYAML==6.0.1
+PyYAML==6.0.5
 cryptography==51.0.1
 requests==2.32.3
 
