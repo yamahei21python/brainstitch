@@ -63,5 +63,15 @@ class InstanceAllowlistTest(unittest.TestCase):
             self.assertEqual(lines, ["high-entropy string in x.md: abc"])
 
 
+
+class PasswordAssignPlaceholderTest(unittest.TestCase):
+    def test_redacted_placeholder_is_not_a_secret(self):
+        # 例示の api_key=<redacted> は実値ではない（imozuru コメント由来）
+        pat = dict(scan_secrets.TOKEN_PATTERNS)["password_assign"]
+        self.assertIsNone(pat.search("api_key=<redacted>"))
+        self.assertIsNone(pat.search('api_key="[REDACTED]"'))
+        dummy = "api_key=" + "x" * 16
+        self.assertIsNotNone(pat.search(dummy))
+
 if __name__ == "__main__":
     unittest.main()

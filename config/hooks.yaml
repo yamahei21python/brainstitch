@@ -106,6 +106,9 @@ hooks:
       - result.calendar.missing_suspected が true の場合: 当日の成果が
         あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は
         記録不要。成果の有無を判断して報告に含める）。
+      - result.alignment.action が blocked / skip-pull-not-clean の場合:
+        alignment 継続 publish が止まっている。secret・shrink guard の
+        場合は内容を出さずに原因を報告し、自動で publish しない。
       - result.pull.action が not-ff / fetch-failed（再試行上限到達）の
         場合: 上書きせず、原因と手動確認の要否を報告する。
       鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。

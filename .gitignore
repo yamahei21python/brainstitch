@@ -4,3 +4,18 @@ __pycache__/
 .DS_Store
 .wrangler/
 desired/
+
+# 鍵・env・token 系は commit しない（実値は repo 外に置く）
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.token
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+.wrangler-ci.toml

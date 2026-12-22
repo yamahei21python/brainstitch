@@ -35,7 +35,15 @@ export（private -> public）は廃止方向で、export_public.py は公開側�
 - 上書き対象（更新）ファイルで instance 側の最終更新（git commit 時刻、
   無ければ mtime）が source 側（pin commit 時点でそのパスを最後に触った
   commit 時刻）より新しい場合は警告を出す（dry-run・実行時とも）。
+  加えて、既存 manifest（config/code-pin.json）と実ツリーが食い違う
+  上書き対象（manifest の hash と不一致、または manifest に無い）も
+  時刻によらず警告する。pin の commit だけ手で進めて実ツリーが旧いまま
+  といった乖離を、時刻比較だけでは見落とすため。manifest が無い初回
+  取り込みではこの判定はしない。
   既定は警告のみで止めない。--strict を付けると警告時に中止する。
+- pin bump（manifest の commit 更新）は手編集せず、必ず本ツールの
+  実 import で行う。手で commit だけ進めると manifest と実ツリーが
+  乖離し、次回取り込みで上記警告（--strict では中止）の対象になる。
 - 取り込み元 commit と各ファイルの sha256 を
   <target>/config/code-pin.json に記録する。
 """
@@ -156,21 +164,54 @@ def _instance_update_time(target: Path, rel: str) -> int | None:
     return int(dest.stat().st_mtime) if dest.is_file() else None
 
 
+def _manifest_files(target: Path) -> dict | None:
+    """既存 manifest の files（無ければ None、壊れていれば空 dict）。"""
+    path = target / MANIFEST_REL
+    if not path.is_file():
+        return None
+    try:
+        files = json.loads(path.read_text(encoding="utf-8")).get("files")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return files if isinstance(files, dict) else {}
+
+
 def newer_instance_warnings(source: Path, target: Path, commit: str,
                             updated: list[str]) -> list[dict]:
-    """上書き対象のうち instance 側の方が新しいもの（巻き戻し疑い）。"""
+    """上書き対象のうち巻き戻し疑いがあるもの。
+
+    - instance 側の方が新しい（時刻比較）
+    - 既存 manifest と実ツリーが食い違う（hash 不一致 / manifest に無い）。
+      pin だけ手で進めた・instance 側で先行改変した等の乖離は時刻が
+      旧くても上書きで消えるため、時刻によらず警告する。
+    """
+    manifest = _manifest_files(target)
     warnings = []
     for rel in updated:
         source_time = _last_commit_time(source, commit, rel)
         instance_time = _instance_update_time(target, rel)
+        reasons = []
         if (source_time is not None and instance_time is not None
                 and instance_time > source_time):
+            reasons.append("instance-newer")
+        if manifest is not None:
+            dest = target / rel
+            actual = (hashlib.sha256(dest.read_bytes()).hexdigest()
+                      if dest.is_file() and not dest.is_symlink() else None)
+            if rel not in manifest:
+                reasons.append("manifest-missing")
+            elif actual != manifest[rel]:
+                reasons.append("manifest-mismatch")
+        if reasons:
             warnings.append({
                 "path": rel,
-                "instance_time": datetime.fromtimestamp(
-                    instance_time, timezone.utc).isoformat(),
-                "source_time": datetime.fromtimestamp(
-                    source_time, timezone.utc).isoformat(),
+                "reasons": reasons,
+                "instance_time": (datetime.fromtimestamp(
+                    instance_time, timezone.utc).isoformat()
+                    if instance_time is not None else None),
+                "source_time": (datetime.fromtimestamp(
+                    source_time, timezone.utc).isoformat()
+                    if source_time is not None else None),
             })
     return warnings
 
@@ -308,7 +349,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ignore-exclude-file", action="store_true",
                     help=f"{EXCLUDES_FILE_REL} を読まない")
     ap.add_argument("--strict", action="store_true",
-                    help="instance 側が新しい上書き対象があれば中止する"
+                    help="巻き戻し警告対象（instance が新しい / manifest "
+                         "と実ツリーが食い違う）があれば中止する"
                          "（既定は警告のみ）")
     args = ap.parse_args(argv)
     target = Path(args.target).resolve()
@@ -339,9 +381,9 @@ def main(argv=None) -> int:
         for rel in planned[key]:
             print(f"  {label}: {rel}")
     for warning in planned["warnings"]:
-        print(f"警告: instance 側が新しいため上書きで巻き戻る可能性: "
-              f"{warning['path']} "
-              f"(instance {warning['instance_time']} > "
+        print(f"警告: 上書きで巻き戻る可能性: {warning['path']} "
+              f"(reasons={','.join(warning.get('reasons') or [])}, "
+              f"instance {warning['instance_time']}, "
               f"source {warning['source_time']})。"
               f"除外するなら {EXCLUDES_FILE_REL} へ追記",
               file=sys.stderr)

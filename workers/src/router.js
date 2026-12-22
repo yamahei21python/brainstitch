@@ -23,8 +23,10 @@ import {
   validateDriftProposal, validateStatusPayload,
 } from "./validate.js";
 import { handleMcpMessage } from "./mcp.js";
+import { WORKER_VERSION } from "./version.js";
 
-export const API_VERSION = "0.1.0";
+// 旧名。実体は version.js の WORKER_VERSION（単一正本）。
+export const API_VERSION = WORKER_VERSION;
 
 function json(status, payload) {
   return new Response(JSON.stringify(payload), {

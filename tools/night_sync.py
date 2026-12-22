@@ -73,6 +73,13 @@ def pull_ff(repo: Path, agent: str) -> dict:
         return {"action": "not-ff", "detail": "ローカル分岐あり、手動確認",
                 "head": before[:7]}
     after = git_run(repo, "rev-parse", "HEAD").stdout.strip()
+    remote = git_run(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
+    if after != remote:
+        # ローカル ahead（ff 成功でも HEAD != remote main）。
+        # alignment publish が ahead 全 commit を巻き込むため clean 扱いしない。
+        return {"action": "ahead", "head": after[:7],
+                "remote": remote[:7],
+                "detail": "ローカル ahead、publish は止める"}
     return {"action": "pulled" if after != before else "up-to-date",
             "head": after[:7]}
 
@@ -172,7 +179,7 @@ def night_sync(repo: Path, home: Path, agent: str,
     result["needs_agent"] = bool(result["core_diffs"]) or \
         result["calendar"]["missing_suspected"] or \
         bool(result["alignment"].get("needs_agent")) or \
-        result["pull"]["action"] in {"fetch-failed", "not-ff"}
+        result["pull"]["action"] in {"fetch-failed", "not-ff", "ahead"}
     return result
 
 

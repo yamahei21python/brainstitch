@@ -33,6 +33,9 @@
   が最小サンプル）。**実データ正本**は instance 側で、公開側コードは
   `tools/import_code.py` の pin 付き取り込みで反映する
   （取り込み元 commit と hash は instance の `config/code-pin.json`）。
+  pin bump は manifest の手編集でなく必ず実 import で行う（commit だけ
+  進めると manifest と実ツリーが乖離し、次回取り込みで巻き戻し警告、
+  `--strict` では中止になる）。
 - ライセンスは Apache-2.0（LICENSE 同梱）、公開名は brainstitch で確定済み。
 
 ## AI 非依存の原則

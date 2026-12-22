@@ -215,6 +215,55 @@ class ImportCodeTest(unittest.TestCase):
             (self.target / "tools/tool.py").read_text(),
             "# v1.1 instance newer\n")
 
+    def _commit_target_old(self, rel: str, text: str) -> None:
+        """instance 側を source より新しい時刻にせず commit する。"""
+        path = self.target / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        git(self.target, "add", rel)
+        env = {**os.environ,
+               "GIT_AUTHOR_DATE": "2019-01-01T00:00:00Z",
+               "GIT_COMMITTER_DATE": "2019-01-01T00:00:00Z"}
+        subprocess.run(
+            ["git", "-C", str(self.target), "commit", "-qm", "local old"],
+            check=True, capture_output=True, env=env)
+
+    def test_manifest_mismatch_warns_even_when_not_newer(self):
+        # 実 import で manifest を作り、pin だけ進めた状態を模す:
+        # 実ツリーが manifest と食い違うが時刻は source より旧い。
+        planned = import_code.plan(self.source, self.target)
+        import_code.apply(self.source, self.target, planned, "public")
+        self._commit_target_old("tools/tool.py", "# diverged\n")
+        planned = import_code.plan(self.source, self.target)
+        self.assertEqual(planned["updated"], ["tools/tool.py"])
+        self.assertEqual(
+            [(w["path"], w["reasons"]) for w in planned["warnings"]],
+            [("tools/tool.py", ["manifest-mismatch"])])
+        # --strict dry-run でも警告で止まる（警告0で通過しない）
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            rc = import_code.main([
+                "--source", str(self.source), "--target", str(self.target),
+                "--dry-run", "--strict"])
+        self.assertEqual(rc, 1)
+        self.assertIn("manifest-mismatch", err.getvalue())
+        self.assertEqual(
+            (self.target / "tools/tool.py").read_text(), "# diverged\n")
+
+    def test_manifest_missing_warns(self):
+        planned = import_code.plan(self.source, self.target)
+        import_code.apply(self.source, self.target, planned, "public")
+        # manifest に無いコードパスが instance に先行存在し上書き対象になる
+        (self.source / "tools/extra.py").write_text("# source\n")
+        git(self.source, "add", "tools/extra.py")
+        git(self.source, "commit", "-qm", "add extra")
+        self._commit_target_old("tools/extra.py", "# instance\n")
+        planned = import_code.plan(self.source, self.target)
+        self.assertIn("tools/extra.py", planned["updated"])
+        reasons = {w["path"]: w["reasons"] for w in planned["warnings"]}
+        self.assertEqual(reasons.get("tools/extra.py"),
+                         ["manifest-missing"])
+
     def test_no_warning_when_instance_not_newer(self):
         planned = import_code.plan(self.source, self.target)
         self.assertEqual(planned["warnings"], [])

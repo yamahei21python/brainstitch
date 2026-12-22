@@ -244,7 +244,9 @@ export function validateDesired(desired) {
     return "desired.generated_at invalid";
   }
   for (const key of ["hooks", "core_files", "scripts"]) {
-    if (!Array.isArray(desired[key])) return `desired.${key} must be a list`;
+    if (!Array.isArray(desired[key]) || desired[key].length > MAX_ITEMS) {
+      return `desired.${key} must be a list of at most ${MAX_ITEMS} items`;
+    }
   }
   const seen = { hooks: new Set(), core_files: new Set(), scripts: new Set() };
   for (const hook of desired.hooks) {
@@ -328,6 +330,8 @@ export function checkConformance(desired, measured) {
 
   const cores = new Map((measured?.core_files ?? []).map((c) => [c.key, c]));
   for (const core of desired.core_files) {
+    // enabled: false の core は同期対象外（client 側 detect_drift と同判定）
+    if (core.enabled === false) continue;
     const m = cores.get(core.key);
     if (!m || !m.exists) add("core_file", core.key, "missing", core.sha256, null);
     else if (m.sha256 !== core.sha256) {

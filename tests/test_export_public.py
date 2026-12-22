@@ -166,6 +166,19 @@ class ExportPublicTest(unittest.TestCase):
             "ua Chrome/120.0.6099.109 meta 100.100.100.200\n")
         self.assertEqual(findings, [])
 
+    def test_imozuru_mock_resolver_ip_allowlisted(self):
+        # SSRF ガードのモック resolver 固定IPはファイル単位で免除するが、
+        # 同じ IP でも他ファイルでは fail する
+        for rel in ("skills/imozuru/scripts/access.py",
+                    "skills/imozuru/scripts/scholar.py"):
+            findings = export_public.scan_text(
+                rel, f"resolver=lambda _h: ['{DUMMY_PUBLIC_IP}']\n")
+            self.assertEqual(findings, [], rel)
+        findings = export_public.scan_text(
+            "skills/imozuru/scripts/other.py",
+            f"resolver=lambda _h: ['{DUMMY_PUBLIC_IP}']\n")
+        self.assertEqual([f.category for f in findings], ["ipv4_public"])
+
     def test_secret_in_third_party_prefix_fails(self):
         repo = make_repo(self.base / "repo-third-party", {
             "skills/last30days/leak.py": DUMMY_SECRET_LITERAL + "\n",

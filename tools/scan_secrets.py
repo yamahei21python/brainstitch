@@ -31,7 +31,7 @@ TOKEN_PATTERNS = [
     ("bearer", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}")),
     ("password_assign", re.compile(
         r"(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*"
-        r"['\"]?(?!\s*$|\[REDACTED|null\b|none\b|true\b|false\b|\{\{|\$\{)"
+        r"['\"]?(?!\s*$|\[REDACTED|<redacted>|null\b|none\b|true\b|false\b|\{\{|\$\{)"
         r"[^\s'\"]{8,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
 ]

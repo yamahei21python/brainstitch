@@ -1,6 +1,7 @@
 """bootstrap / doctor / gate のテスト。"""
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,82 @@ class BootstrapDoctorTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 bootstrap.bootstrap(REPO_ROOT, target)
             self.assertTrue((target / "keep.txt").is_file())
+
+
+class HookRegistrationTest(unittest.TestCase):
+    def _write_defs(self, root: Path, mutate=None) -> Path:
+        """正本どおりの実登録 definitions を作る（agent=example-agent）。"""
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import hooks_config
+        hooks, errors = hooks_config.load_hooks(REPO_ROOT)
+        self.assertEqual(errors, [])
+        defs = root / "definitions"
+        defs.mkdir(parents=True)
+        scripts = root / "scripts"
+        scripts.mkdir()
+        for h in hooks:
+            src = REPO_ROOT / "tools-dist" / "hooks" / h["script"]
+            dst = scripts / h["script"]
+            dst.write_bytes(src.read_bytes())
+            reg = {
+                "id": h["id"],
+                "enabled": h.get("execution", "local") != "central",
+                "poll_interval_secs": h["poll_sec"],
+                "prompt": h["wake_prompt"].replace("{agent}", "example-agent"),
+                "script_path": str(dst),
+                "delivery": {"surface": "chat", "to": "example-chat"},
+            }
+            if mutate:
+                mutate(h, reg)
+            (defs / f"{h['id']}.json").write_text(
+                json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+        return root
+
+    def test_matching_registration_is_ok(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._write_defs(Path(td))
+            rows = doctor.hook_registration_rows(
+                REPO_ROOT, "example-agent", root)
+            self.assertTrue(rows)
+            self.assertEqual([r for r in rows if r["level"] != "ok"], [])
+
+    def test_poll_and_prompt_drift_warns_without_leaking_prompt(self):
+        def mutate(h, reg):
+            if h["id"] == "muse-brain-issue-watch":
+                reg["poll_interval_secs"] = 300
+                reg["prompt"] = "old short prompt"
+            if h["id"] == "muse-brain-curator":
+                reg["enabled"] = True
+        with tempfile.TemporaryDirectory() as td:
+            root = self._write_defs(Path(td), mutate)
+            rows = doctor.hook_registration_rows(
+                REPO_ROOT, "example-agent", root)
+            warns = {r["name"]: r["detail"] for r in rows
+                     if r["level"] == "warn"}
+            self.assertIn("poll 実登録300秒/正本60秒",
+                          warns["hook registration muse-brain-issue-watch"])
+            self.assertIn("wake_prompt 不一致",
+                          warns["hook registration muse-brain-issue-watch"])
+            self.assertIn("central なのに enabled",
+                          warns["hook registration muse-brain-curator"])
+            blob = json.dumps(rows, ensure_ascii=False)
+            self.assertNotIn("old short prompt", blob)
+            self.assertNotIn("example-chat", blob)
+
+    def test_missing_registration_and_missing_dir_warn(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._write_defs(Path(td))
+            (root / "definitions" / "muse-brain-heal.json").unlink()
+            (root / "definitions" / "muse-brain-extra.json").write_text(
+                "{}", encoding="utf-8")
+            rows = doctor.hook_registration_rows(REPO_ROOT, None, root)
+            warns = [r["name"] for r in rows if r["level"] == "warn"]
+            self.assertIn("hook registration muse-brain-heal", warns)
+            self.assertIn("hook registration muse-brain-extra", warns)
+            rows = doctor.hook_registration_rows(
+                REPO_ROOT, None, Path(td) / "nope")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["level"], "warn")
 
 
 class GateTest(unittest.TestCase):

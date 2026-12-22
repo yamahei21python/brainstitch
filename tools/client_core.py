@@ -199,41 +199,128 @@ def validate_desired(desired: object) -> dict:
     return desired
 
 
+# redirect で別 origin へ渡してはいけないヘッダ（認証・署名・cookie）。
+_SENSITIVE_HEADERS = {
+    "authorization", "proxy-authorization", "cookie",
+    "x-brain-timestamp", "x-brain-nonce", "x-brain-signature",
+}
+# 署名は method/path/body に紐づくため、同一 origin でも遷移先が
+# 変われば無効。署名ヘッダだけはその場合も落とす。
+_SIGNATURE_HEADERS = {
+    "x-brain-timestamp", "x-brain-nonce", "x-brain-signature",
+}
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+_MAX_REDIRECTS = 5
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urllib.parse.urlsplit(url)
+    port = parts.port
+    if port is None:
+        port = {"https": 443, "http": 80}.get(parts.scheme.lower())
+    return (parts.scheme.lower(), (parts.hostname or "").lower(), port)
+
+
+def _redirect_target(method: str, url: str, headers: dict,
+                     data: bytes | None, status: int,
+                     location: str | None):
+    """redirect 先の (method, url, headers, data)。追わない場合は None。
+
+    別 origin へは認証・署名ヘッダを渡さない。署名ヘッダは遷移で
+    method/path/body が変わる場合も落とす（再署名できないため）。
+    """
+    if status not in _REDIRECT_STATUSES or not location:
+        return None
+    next_url = urllib.parse.urljoin(url, location)
+    if urllib.parse.urlsplit(next_url).scheme not in ("http", "https"):
+        return None
+    next_method, next_data = method, data
+    if status == 303 or (status in (301, 302) and method not in ("GET", "HEAD")):
+        next_method, next_data = "GET", None
+    next_headers = dict(headers)
+    if _origin(next_url) != _origin(url):
+        next_headers = {k: v for k, v in next_headers.items()
+                        if k.lower() not in _SENSITIVE_HEADERS
+                        and k.lower() != "if-none-match"}
+    old = urllib.parse.urlsplit(url)
+    new = urllib.parse.urlsplit(next_url)
+    if (next_method, new.path, new.query, next_data) != \
+            (method, old.path, old.query, data):
+        next_headers = {k: v for k, v in next_headers.items()
+                        if k.lower() not in _SIGNATURE_HEADERS}
+    if next_data is None and data is not None:
+        next_headers = {k: v for k, v in next_headers.items()
+                        if k.lower() not in ("content-type", "content-length")}
+    return next_method, next_url, next_headers, next_data
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib の自動 redirect を止める（ヘッダ剥離を自前で制御するため）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _http_send(method: str, url: str, headers: dict,
                data: bytes | None, timeout: float) -> tuple[int, object, bytes]:
-    """HTTP 往復 1 回。(status, headers, body) を返し、HTTP エラーは例外にしない。
+    """HTTP 往復。(status, headers, body) を返し、HTTP エラーは例外にしない。
 
     proxy 経由で urllib が大きい応答を途中で切る環境があるため、
     requests が使える場合はそちらを優先し、無ければ urllib へ縮退する。
-    接続・読み取り失敗はどちらも ClientError（network error）に正規化する。
+    redirect は自前で追い、別 origin へ認証・署名ヘッダを渡さない。
+    接続・読み取り失敗はどちらも ClientError（network error）に正規化し、
+    例外文には URL 全体・query・proxy 情報を含めない（path と型名のみ）。
     """
     path = urllib.parse.urlsplit(url).path
-    if requests is not None:
-        try:
-            resp = requests.request(method, url, headers=headers,
-                                    data=data, timeout=timeout)
-            return resp.status_code, resp.headers, resp.content
-        except requests.RequestException as exc:
-            raise ClientError(
-                f"{method} {path}: network error ({exc})") from exc
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.headers, resp.read()
-    except urllib.error.HTTPError as exc:
-        code, resp_headers = exc.code, exc.headers
-        try:
-            exc.close()
-        except Exception:
-            pass
-        return code, resp_headers, b""
-    except urllib.error.URLError as exc:
-        raise ClientError(
-            f"{method} {path}: network error ({exc.reason})") from exc
-    except (http.client.HTTPException, OSError) as exc:
-        raise ClientError(
-            f"{method} {path}: network error ({exc})") from exc
-
+    cur_method, cur_url, cur_headers, cur_data = method, url, dict(headers), data
+    for _ in range(_MAX_REDIRECTS + 1):
+        if requests is not None:
+            try:
+                resp = requests.request(
+                    cur_method, cur_url, headers=cur_headers,
+                    data=cur_data, timeout=timeout, allow_redirects=False)
+                status, resp_headers, body = \
+                    resp.status_code, resp.headers, resp.content
+            except requests.RequestException as exc:
+                raise ClientError(
+                    f"{method} {path}: network error "
+                    f"({type(exc).__name__})") from exc
+        else:
+            req = urllib.request.Request(
+                cur_url, data=cur_data, headers=cur_headers,
+                method=cur_method)
+            opener = urllib.request.build_opener(_NoRedirect)
+            try:
+                with opener.open(req, timeout=timeout) as resp:
+                    status, resp_headers, body = \
+                        resp.status, resp.headers, resp.read()
+            except urllib.error.HTTPError as exc:
+                status, resp_headers = exc.code, exc.headers
+                try:
+                    body = exc.read() if status not in _REDIRECT_STATUSES \
+                        else b""
+                except Exception:
+                    body = b""
+                finally:
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
+            except urllib.error.URLError as exc:
+                raise ClientError(
+                    f"{method} {path}: network error "
+                    f"({type(exc.reason).__name__})") from exc
+            except (http.client.HTTPException, OSError) as exc:
+                raise ClientError(
+                    f"{method} {path}: network error "
+                    f"({type(exc).__name__})") from exc
+        location = resp_headers.get("Location") if resp_headers else None
+        target = _redirect_target(cur_method, cur_url, cur_headers,
+                                  cur_data, status, location)
+        if target is None:
+            return status, resp_headers, body
+        cur_method, cur_url, cur_headers, cur_data = target
+    raise ClientError(f"{method} {path}: too many redirects")
 
 def _http_json(method: str, url: str, token: str, timeout: float,
                payload: dict | None = None) -> dict:
@@ -252,9 +339,13 @@ def _http_json(method: str, url: str, token: str, timeout: float,
     try:
         parsed = json.loads(body.decode("utf-8")) if body else {}
     except ValueError as exc:
-        raise ClientError(f"{method} {url}: response is not JSON") from exc
+        raise ClientError(
+                f"{method} {urllib.parse.urlsplit(url).path}: "
+                "response is not JSON") from exc
     if not isinstance(parsed, dict):
-        raise ClientError(f"{method} {url}: response is not a JSON object")
+        raise ClientError(
+            f"{method} {urllib.parse.urlsplit(url).path}: "
+            "response is not a JSON object")
     return parsed
 
 

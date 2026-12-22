@@ -163,11 +163,13 @@ class TestRepair(unittest.TestCase):
             (fx.repo / "desired" / "TestMuse.json").write_text(
                 json.dumps(fx.desired))
             desired, _, drifts = client.run_check(fx.cfg)
+            # enabled: false の core は drift 判定から除外する
+            # （同期対象外のため恒常 drift にしない）
+            self.assertEqual(
+                [d for d in drifts if d["kind"] == "core_file"], [])
             actions = client.plan_repairs(fx.cfg, desired, drifts)
             sync = [a for a in actions if a.kind == "sync_core_file"]
-            self.assertEqual(len(sync), 1)
-            self.assertFalse(sync[0].applicable)
-            self.assertIn("enabled: false", sync[0].note)
+            self.assertEqual(sync, [])
             client.apply_repairs(actions)
             self.assertEqual((fx.home / "AGENTS.md").read_text(), "# tampered\n")
 

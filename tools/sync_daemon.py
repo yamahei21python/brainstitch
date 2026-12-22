@@ -3,6 +3,16 @@
 排他ロック内で: postprocess → 帰属判定（1パス1writer）→ reject →
 pre-commit validate → writer別 commit → レーン振り分け → publish。
 --dry-run では commit/push しない。常駐ループは --watch（既定は1サイクル）。
+
+デバウンス held pending の flush 経路:
+- 定期: --watch の各サイクル（新規 commit が無いサイクル含む）で窓満了を
+  判定し、満了していれば held 全件を publish する。常駐が定期トリガー。
+- 明示: --flush-pending（窓を待たず held 全件を即 publish。1回実行用。
+  --now は新規 commit も含め即時化する点が同じで、held のみの明示
+  flush として --flush-pending を使う）。
+- scoped publish（only_paths、alignment 継続 publish 等）は held を
+  巻き込まない: 自分の commit だけを即 publish し、held pending と
+  窓はそのまま残す（上記の定期・明示 flush で別途流れる）。
 """
 from __future__ import annotations
 
@@ -145,7 +155,8 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
               state_dir: Path | None = None,
               debounce_minutes: float | None = None,
               now_epoch: float | None = None,
-              only_paths: list[str] | None = None) -> dict:
+              only_paths: list[str] | None = None,
+              flush_pending: bool = False) -> dict:
     state_dir = state_dir or default_state_dir()
     backup_root = backup_root or (Path.home() / "backups")
     app = GitHubApp(agent, dry_run=dry_run)
@@ -190,12 +201,21 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
         epoch = time.time() if now_epoch is None else now_epoch
         minutes = _debounce_minutes(repo, debounce_minutes)
         state = load_debounce_state(state_dir)
-        decision = debounce_decision(state, sync_commits, epoch, minutes,
-                                     force=now)
+        if only_paths is not None:
+            # scoped publish: held pending を巻き込まず、自分の sync
+            # commit だけ即 publish する。held と窓は state に残し、
+            # 定期（--watch）/明示（--flush-pending）flush に委ねる。
+            decision = {"publish": sync_commits,
+                        "held": list(state.get("pending") or []),
+                        "state": state}
+        else:
+            decision = debounce_decision(
+                state, sync_commits, epoch, minutes,
+                force=now or flush_pending)
         if decision["publish"]:
             published.append(publish(repo, decision["publish"], "sync",
                                      agent, app, dry_run=dry_run))
-        if not dry_run:
+        if not dry_run and only_paths is None:
             save_debounce_state(state_dir, decision["state"])
         for c in review_commits:
             published.append(publish(repo, [c], "review", agent, app,
@@ -203,6 +223,8 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
         return {"action": "cycle-done", "commits": commits,
                 "published": published, "rejected": rejected,
                 "debounce": {"held": [c["sha"] for c in decision["held"]],
+                             "scoped": only_paths is not None,
+                             "flush_pending": flush_pending,
                              "window_ends_at": decision.get("window_ends_at"),
                              "minutes": minutes},
                 "human_skip": cls["human"], "unattributed": cls["unattributed"],
@@ -215,6 +237,8 @@ def main(argv=None) -> int:
     ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--now", action="store_true", help="デバウンス無視で即時")
+    ap.add_argument("--flush-pending", action="store_true",
+                    help="held pending を窓を待たず即 publish（明示flush）")
     ap.add_argument("--watch", action="store_true", help="常駐ループ")
     ap.add_argument("--interval", type=int, default=60)
     ap.add_argument("--debounce-minutes", type=float, default=None,
@@ -227,7 +251,8 @@ def main(argv=None) -> int:
         try:
             result = run_cycle(Path(args.repo), args.agent,
                                dry_run=args.dry_run, now=args.now,
-                               debounce_minutes=args.debounce_minutes)
+                               debounce_minutes=args.debounce_minutes,
+                               flush_pending=args.flush_pending)
         except Exception as e:  # 常駐は1サイクルの失敗で死なない
             result = {"action": "cycle-error", "error": str(e)}
             if not args.watch:

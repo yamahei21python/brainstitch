@@ -71,7 +71,7 @@
         "max_attempts": 3
       },
       "slot_label": "毎日03:00-06:00 Asia/Tokyo（失敗時同日再試行最大3回）",
-      "wake_prompt": "muse-brain night-sync が wake した（{agent}）。wake payload の\nresult を確認すること。\n- result.core_diffs がある場合: 対象コアファイルを正本（repo の\n  render 生成物）から write ツールで同期し、同期したキーを報告する。\n  シェル書込は禁止のため使わない。ログ系（decisions/、日次ログ）は\n  同期対象外。\n- result.calendar.missing_suspected が true の場合: 当日の成果が\n  あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は\n  記録不要。成果の有無を判断して報告に含める）。\n- result.pull.action が not-ff / fetch-failed（再試行上限到達）の\n  場合: 上書きせず、原因と手動確認の要否を報告する。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
+      "wake_prompt": "muse-brain night-sync が wake した（{agent}）。wake payload の\nresult を確認すること。\n- result.core_diffs がある場合: 対象コアファイルを正本（repo の\n  render 生成物）から write ツールで同期し、同期したキーを報告する。\n  シェル書込は禁止のため使わない。ログ系（decisions/、日次ログ）は\n  同期対象外。\n- result.calendar.missing_suspected が true の場合: 当日の成果が\n  あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は\n  記録不要。成果の有無を判断して報告に含める）。\n- result.alignment.action が blocked / skip-pull-not-clean の場合:\n  alignment 継続 publish が止まっている。secret・shrink guard の\n  場合は内容を出さずに原因を報告し、自動で publish しない。\n- result.pull.action が not-ff / fetch-failed（再試行上限到達）の\n  場合: 上書きせず、原因と手動確認の要否を報告する。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
       "report_condition": "コアファイル差分・カレンダー記録漏れ疑い・分岐・再試行上限到達の 失敗時のみ wake・報告。差分なし・再試行待ちの失敗は無言。",
       "monitored_by_heartbeat": true
     },
