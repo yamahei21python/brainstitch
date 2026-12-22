@@ -39,7 +39,7 @@ mv storage_state.json storage_state.stale-<YYYYMMDD>.json
 2. On the VM, with proxy env set (`HTTP(S)_PROXY=http://hatch-egress-proxy:3128`, both cases, and `NO_PROXY`/`no_proxy` sanitised to `localhost,127.0.0.1` — the bare-IPv6 default breaks httpx) and `NOTEBOOKLM_HOME=/home/<user>/.notebooklm-kenta`:
    `~/nblm-vm/.venv/bin/notebooklm auth refresh` → expect `ok refreshed:`.
 3. `~/nblm-vm/.venv/bin/python ~/nblm-vm/sync_secret.py --force` → expect `SYNCED`.
-4. Dispatch the `test_auth.yml` workflow (PAT helper: `python3 ~/workspace/custom-connectors/custom.github-cli/bin/github_api.py dispatch example-user21python meti-shingikai-auto-podcast test_auth.yml --ref main`) and confirm `completed success`.
+4. Dispatch the `test_auth.yml` workflow (PAT helper: `python3 ~/workspace/custom-connectors/custom.github-cli/bin/github_api.py dispatch example-user meti-shingikai-auto-podcast test_auth.yml --ref main`) and confirm `completed success`.
 
 Only then report recovery to the user, including that the next scheduled Daily will run on the new auth.
 

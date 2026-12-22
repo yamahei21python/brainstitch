@@ -25,6 +25,11 @@ DUMMY_LONG_ID = "12345" + "6789012"
 DUMMY_LABELED_ID = "installation_id: " + "1234" + "5678"
 DUMMY_PRIVATE_KEY = "-----BEGIN RSA PRIVATE" + " KEY-----"
 DUMMY_PHONE = "090" + "-" + "1234" + "-" + "5678"
+DUMMY_TAILNET_IP = "100." + "101." + "2." + "3"
+DUMMY_PUBLIC_IP = "203." + "0." + "114." + "9"  # TEST-NET 外の公開帯ダミー
+DUMMY_DOC_IP = "192.0.2.1"
+DUMMY_ESCAPED_EMAIL = "someone@" + "gmail" + r"\.com"
+DUMMY_SECRET_LITERAL = "api_" + "key = 'abcd1234efgh5678'"
 
 
 def make_repo(root: Path, files: dict[str, str]) -> Path:
@@ -138,6 +143,51 @@ class ExportPublicTest(unittest.TestCase):
             "a@example.com b@example.org c@example.invalid "
             "path: /home/<username>/x login: example-user\n")
         self.assertEqual(findings, [])
+
+
+    def test_ip_and_escaped_email_fail(self):
+        for label, dummy in {"tailnet_ip": DUMMY_TAILNET_IP,
+                             "ipv4_public": DUMMY_PUBLIC_IP,
+                             "escaped_email": DUMMY_ESCAPED_EMAIL}.items():
+            with self.subTest(dummy=label):
+                repo = make_repo(self.base / f"repo-{label}", {
+                    "docs/leak.md": f"memo: {dummy}\n",
+                })
+                out = self.base / f"public-{label}"
+                rc, log = run_export(repo, out)
+                self.assertEqual(rc, 1, log)
+                self.assertFalse(out.exists())
+                self.assertNotIn(dummy, log)
+
+    def test_document_and_loopback_ips_pass(self):
+        findings = export_public.scan_text(
+            "docs/ok.md",
+            f"doc {DUMMY_DOC_IP} loop 127.0.0.1 lan 192.168.1.1 "
+            "ua Chrome/120.0.6099.109 meta 100.100.100.200\n")
+        self.assertEqual(findings, [])
+
+    def test_secret_in_third_party_prefix_fails(self):
+        repo = make_repo(self.base / "repo-third-party", {
+            "skills/last30days/leak.py": DUMMY_SECRET_LITERAL + "\n",
+        })
+        out = self.base / "public-third-party"
+        rc, log = run_export(repo, out)
+        self.assertEqual(rc, 1, log)
+        self.assertFalse(out.exists())
+
+    def test_image_metadata_fails(self):
+        repo = self.base / "repo-image"
+        (repo / "skills/imozuru/assets").mkdir(parents=True)
+        # tEXt チャンク入り PNG（最小構成）
+        import struct as _s
+        def chunk(typ, data):
+            return _s.pack(">I", len(data)) + typ + data + b"\x00\x00\x00\x00"
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", b"\x00" * 13)
+               + chunk(b"tEXt", b"Comment\x00hello") + chunk(b"IEND", b""))
+        (repo / "skills/imozuru/assets/x.png").write_bytes(png)
+        rc, log = run_export(repo, self.base / "public-image")
+        self.assertEqual(rc, 1, log)
+        self.assertIn("image_metadata", log)
 
     def test_nonempty_out_is_refused_and_preserved(self):
         self.out.mkdir(parents=True)

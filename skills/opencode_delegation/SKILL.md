@@ -64,7 +64,7 @@ Use the helper: `~/workspace/custom-connectors/custom.opencode/bin/opencode_api.
   source (e.g. the GitHub connector for an Actions run, file contents,
   service state) before reporting success.
 - Working example (2026-10-25): delegated
-  `gh workflow run Scrape -R example-user21python/bukken-search`; the agent
+  `gh workflow run Scrape -R example-user/bukken-search`; the agent
   returned run id <id>, matching `gh run list`.
 
 ## Scope and safety

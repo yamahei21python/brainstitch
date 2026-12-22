@@ -1,10 +1,10 @@
 # Estama R2
 
-- `custom.estama-r2` is the Bearer credential for the estama-r2 gateway Worker at `https://estama-r2.example-user21python.workers.dev`. The Worker checks the token against its `GATEWAY_TOKEN` secret and maps URL paths to objects in the R2 bucket `estama-tracker` through its `DB` binding.
+- `custom.estama-r2` is the Bearer credential for the estama-r2 gateway Worker at `https://estama-r2.example-user.workers.dev`. The Worker checks the token against its `GATEWAY_TOKEN` secret and maps URL paths to objects in the R2 bucket `estama-tracker` through its `DB` binding.
 
 - The client is `storage.py` in the estama-tracker repo (deployed at `~/workspace/estama-vm/storage.py`). Its gateway helpers are `_gw_put`, `_gw_head`, `_gw_verify`, `_gw_delete` and `_gw_http` in the Worker gateway backend section. Do not hand-roll requests when those helpers fit.
 
-- The gateway is the production storage backend since 2026-11-05. `~/workspace/estama-vm/storage.json` selects it with backend `gateway` and gateway_base `https://estama-r2.example-user21python.workers.dev`.
+- The gateway is the production storage backend since 2026-11-05. `~/workspace/estama-vm/storage.json` selects it with backend `gateway` and gateway_base `https://estama-r2.example-user.workers.dev`.
 
 ## Connect
 
@@ -15,7 +15,7 @@
   "provider": "estama-r2",
   "auth_scheme": "api_key",
   "placement": "bearer_header",
-  "api_hosts": ["estama-r2.example-user21python.workers.dev"]
+  "api_hosts": ["estama-r2.example-user.workers.dev"]
 }
 ```
 

@@ -16,8 +16,8 @@ logins; Muse assigns tasks and reads results over the tailnet.
   its log — do not rely on that. The same password is stored for the
   VM-side helper/probe in `server-password` next to this doc
   (chmod 600, read at call time, never printed).
-- **plist edits need `launchctl bootout gui/501/ai.opencode.serve` +
-  `launchctl bootstrap gui/501 <plist>`** — `kickstart -k` alone keeps
+- **plist edits need `launchctl bootout gui/<uid>/ai.opencode.serve` +
+  `launchctl bootstrap gui/<uid> <plist>`** — `kickstart -k` alone keeps
   the cached job definition and ignores plist changes (bit us once).
 - v2 API shape: everything under `/api/`; most responses wrap payload
   in `{"data": ...}`; health = `GET /api/info` (ServerInfo, no
@@ -38,17 +38,17 @@ logins; Muse assigns tasks and reads results over the tailnet.
 
 ## Setup history (v1, verified 2026-10-25)
 
-- This VM is joined to the user's tailnet (`example-user21python.github`) as the
-  device `muse` (VM tailnet IP 100.75.29.51). Joining was approved by the
+- This VM is joined to the user's tailnet (`<tailnet>`) as the
+  device `muse` (VM tailnet IP <tailnet-ip>). Joining was approved by the
   user in chat; `tailscale down` on the VM or removing the device in his
   console revokes it.
-- On the Mac (tailnet name `mba`, 100.77.167.84), serve runs under a
+- On the Mac (tailnet name `<mac-host>`, <tailnet-ip>), serve runs under a
   LaunchAgent (`ai.opencode.serve`, plist at
   `~/Library/LaunchAgents/ai.opencode.serve.plist`, logs at
   `~/Library/Logs/opencode-serve*.log`): starts at login, KeepAlive
   restarts it on exit. Manual fallback command (full path required —
   bare `opencode` can resolve to an old keg):
-  `OPENCODE_SERVER_PASSWORD=$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:OPENCODE_SERVER_PASSWORD" ~/Library/LaunchAgents/ai.opencode.serve.plist) /opt/homebrew/bin/opencode serve --hostname 100.77.167.84 --port 4096`
+  `OPENCODE_SERVER_PASSWORD=$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:OPENCODE_SERVER_PASSWORD" ~/Library/LaunchAgents/ai.opencode.serve.plist) /opt/homebrew/bin/opencode serve --hostname <tailnet-ip> --port 4096`
   (v1 was 1.19.4, pinned with `brew pin opencode`, health at
   `GET /global/health` — all superseded by the v2 setup above.)
   After every `brew upgrade`, the serve process MUST be restarted — the old
@@ -68,18 +68,18 @@ logins; Muse assigns tasks and reads results over the tailnet.
 
 Remote Login is enabled on the Mac with a hardened sshd (drop-in
 `/etc/ssh/sshd_config.d/100-hardening.conf`, config values verified via
-`sshd -T`): pubkey-only, no root, `AllowUsers kohei`. NOTE: macOS sshd is
+`sshd -T`): pubkey-only, no root, `AllowUsers <user>`. NOTE: macOS sshd is
 launchd socket-activated, so `ListenAddress` does NOT bind it — port 22
 listens on ALL interfaces (LAN included). The actual access control is
 the key restriction: his authorized_keys line for Muse's key
-(`~/.ssh/id_ed25519`, comment `hatch`) carries `from="100.75.29.51"`,
+(`~/.ssh/id_ed25519`, comment `<key-comment>`) carries `from="<tailnet-ip>"`,
 so the key only authenticates from this VM. (Port visibility on the LAN
 remains; hiding it would need a pf anchor or Tailscale SSH — considered
 and deferred by the user.)
-Use the wrapper `~/workspace/bin/ssh-mba '<cmd>'` — it carries the
+Use the wrapper `~/workspace/bin/ssh-mac '<cmd>'` — it carries the
 proxy CONNECT helper and explicit key/known-hosts paths (the exec user
-is root, so plain `ssh mba` reads the wrong config). Serve is managed by
-launchd: repair = `ssh-mba 'launchctl kickstart -k gui/501/ai.opencode.serve'`.
+is root, so plain `ssh <mac-host>` reads the wrong config). Serve is managed by
+launchd: repair = `ssh-mac 'launchctl kickstart -k gui/<uid>/ai.opencode.serve'`.
 
 A watchdog hook (`opencode-watchdog`, every 300s) runs a semantic probe
 (real model completion via `~/hooks/scripts/opencode_probe.py`); on

@@ -31,7 +31,7 @@ import sys
 import time
 import urllib.request
 
-BASE = os.environ.get("OPENCODE_BASE", "http://100.77.167.84:4096")
+BASE = os.environ.get("OPENCODE_BASE", "")  # 必須: http://<tailnet-ip>:4096 形式
 PASSWORD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "..", "server-password")
 
@@ -58,6 +58,8 @@ def _opener():
 
 
 def call(method, path, body=None, timeout=30):
+    if not BASE:
+        raise SystemExit("OPENCODE_BASE is required (e.g. http://<tailnet-ip>:4096)")
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json", **_auth_header()}
     req = urllib.request.Request(BASE + path, data=data, method=method,

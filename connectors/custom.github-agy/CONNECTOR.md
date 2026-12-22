@@ -1,6 +1,6 @@
 # Github Agy
 
-- `custom.github-agy` holds the user's repo-scoped GitHub fine-grained PAT (token name `antigravity-defi-readonly`, only `example-user21python/defi-wallet-analyzer`, Contents and Metadata Read-only, expires 2027-01-31). Its only registered host is `generativelanguage.googleapis.com`, because the token exists solely to be handed to Google's managed-agent Credentials API for Antigravity. It is never spent against GitHub directly.
+- `custom.github-agy` holds the user's repo-scoped GitHub fine-grained PAT (token name `antigravity-defi-readonly`, only `example-user/defi-wallet-analyzer`, Contents and Metadata Read-only, expires 2027-01-31). Its only registered host is `generativelanguage.googleapis.com`, because the token exists solely to be handed to Google's managed-agent Credentials API for Antigravity. It is never spent against GitHub directly.
 
 - The helper is `~/workspace/custom-connectors/custom.github-agy/bin/github_agy.py`. It lists Google-side stored credentials and creates the stored credential that Antigravity environments reference by ID.
 

@@ -43,7 +43,7 @@ python3 ~/workspace/custom-connectors/custom.github-cli/bin/github_api.py user
 python3 ~/workspace/custom-connectors/custom.github-cli/bin/github_api.py user
 ```
 
-- 2026-10-26 に検証済み。`login: example-user21python` が返った。
+- 2026-10-26 に検証済み。`login: example-user` が返った。
 
 ## Actions 実行一覧（検証済み）
 

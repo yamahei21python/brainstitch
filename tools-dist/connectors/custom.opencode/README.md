@@ -15,10 +15,10 @@ Muse の Mac アプリにはシェル実行機能がない（設計）。そこ�
 ## 構成
 
 ```
-[Muse VM "muse" 100.75.29.51]            [Mac "mba" 100.77.167.84 / user kohei]
+[Muse VM "muse" <tailnet-ip>]            [Mac "<mac-host>" <tailnet-ip> / user <user>]
   エージェント・メモリ・監視                       │
         │  runtime proxy (:3130 に切替)          ├─ opencode serve :4096
-        ├──── Tailscale (example-user21python.github) ┤    LaunchAgent ai.opencode.serve 管理
+        ├──── Tailscale (<tailnet>) ┤    LaunchAgent ai.opencode.serve 管理
         │                                        ├─ sshd :22（鍵のみ・from= 制限）
         └──── watchdog hook（300秒間隔）          └─ tailscaled（Daemon + Agent）
 ```
@@ -28,7 +28,7 @@ Muse の Mac アプリにはシェル実行機能がない（設計）。そこ�
 | opencode serve | v1.19.4（`brew pin` 済み）。tailnet アドレスの 4096 番で待受、認証なし（後述） |
 | LaunchAgent | `~/Library/LaunchAgents/ai.opencode.serve.plist`（ログイン時起動・KeepAlive、ログ `~/Library/Logs/opencode-serve*.log`） |
 | 委任ヘルパー | `bin/opencode_api.py`（health / sessions / new / prompt / messages / abort） |
-| SSH ラッパー | `~/workspace/bin/ssh-mba`＋ `~/workspace/bin/ssh-connect-proxy.py` |
+| SSH ラッパー | `~/workspace/bin/ssh-mac`＋ `~/workspace/bin/ssh-connect-proxy.py` |
 | watchdog | hook `opencode-watchdog`（`~/hooks/scripts/opencode_watchdog.sh`＋`opencode_probe.py`、状態とログは `~/hooks/state/opencode-watchdog/`） |
 
 ## 使い方（Muse 側）
@@ -47,7 +47,7 @@ watchdog が 300 秒ごとに「実際のモデル完了」で意味的ヘルス
 故障が実在したため）。
 
 ```
-probe 失敗 → SSH で launchctl kickstart -k gui/501/ai.opencode.serve
+probe 失敗 → SSH で launchctl kickstart -k gui/<uid>/ai.opencode.serve
            → 20 秒待って再 probe
            → 成功: 静かに記録のみ（ユーザーに知らせない）
            → 失敗 / SSH 到達不能: 事故ごとに 1 回だけ、このチャットへ通知
@@ -67,7 +67,7 @@ probe 失敗 → SSH で launchctl kickstart -k gui/501/ai.opencode.serve
 - **スリープ**: tailnet が切れ、Muse からは起こせない。現状 AC でも
   `sleep 1`（1分）設定 — `sudo pmset -c sleep 0`（AC時のみ無効化）が推奨。
 - **serve の手動起動**（フォールバック）: 完全パス必須。
-  `env -u OPENCODE_SERVER_PASSWORD /opt/homebrew/bin/opencode serve --hostname 100.77.167.84 --port 4096`
+  `env -u OPENCODE_SERVER_PASSWORD /opt/homebrew/bin/opencode serve --hostname <tailnet-ip> --port 4096`
 
 ## セキュリティモデル
 
@@ -75,11 +75,11 @@ probe 失敗 → SSH で launchctl kickstart -k gui/501/ai.opencode.serve
   パスワードは Muse の Secure Vault に保持できない形式のため）。
   入口の防御は tailnet そのもの。tailnet 参加機器からは API に届く点を
   承知のうえで運用している。アクセス剥奪 = serve を止めること。
-- SSH は鍵のみ・root 不可・`AllowUsers kohei`。ただし macOS の sshd は
+- SSH は鍵のみ・root 不可・`AllowUsers <user>`。ただし macOS の sshd は
   launchd の socket activation で、`ListenAddress` が効かず **:22 は全
   インターフェースで listen する**（LAN からポートは見える）。実効的な
-  制御は authorized_keys の `from="100.75.29.51"` — Muse の鍵は VM
-  （100.75.29.51）からのみ通る。ポート自体を隠すなら pf か Tailscale SSH
+  制御は authorized_keys の `from="<tailnet-ip>"` — Muse の鍵は VM
+  （<tailnet-ip>）からのみ通る。ポート自体を隠すなら pf か Tailscale SSH
   （検討のうえ保留中）。
 
 ## 既知の落とし穴
@@ -102,7 +102,7 @@ probe 失敗 → SSH で launchctl kickstart -k gui/501/ai.opencode.serve
   トークンはローテーションするので、proxy URL をファイルに保存しない
   （各ツールが実行時に環境変数から組み立てる）。
 - **ssh の作法**: exec ユーザーは root で、素の `ssh` は `/root/.ssh` を
-  読む。必ず `ssh-mba` ラッパー（鍵・known_hosts・ProxyCommand を明示）
+  読む。必ず `ssh-mac` ラッパー（鍵・known_hosts・ProxyCommand を明示）
   を使う。
 
 ## 既知の負債（優先順）
@@ -121,4 +121,4 @@ probe 失敗 → SSH で launchctl kickstart -k gui/501/ai.opencode.serve
 - `CONNECTOR.md`（同ディレクトリ）— 接続仕様・運用ルールの正
 - `~/workspace/custom-skills/opencode_delegation/SKILL.md` — 委任手順の正
 - `~/hooks/scripts/opencode_watchdog.sh` / `opencode_probe.py` — 監視実装
-- `~/workspace/bin/ssh-mba` — SSH ラッパー
+- `~/workspace/bin/ssh-mac` — SSH ラッパー

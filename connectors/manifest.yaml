@@ -18,8 +18,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.alchemy/CONNECTOR.md
-    sha256: b8ed41f9ae619e3855904d54d24fafcebcc0d27da22cb902853c4ee232b70f8e
-    bytes: 3923
+    sha256: 3fbff44f885fde06962f0b1bad6e7ae4a9ac79311b59b6a7a9b6e5b9ffd9efb8
+    bytes: 3921
   helpers:
   - path: tools-dist/connectors/custom.alchemy/bin/alchemy_rpc.py
     sha256: 67b073f90decf450b9e8dce0571f795c73fb98a13a92fe5981fe3ec10200389a
@@ -68,8 +68,8 @@ connectors:
   status: both
   doc:
     path: connectors/custom.cloudflare/CONNECTOR.md
-    sha256: ff052bbb6bb3300e95f9565be908d538348a970116daec848a4ab320a61059fa
-    bytes: 4272
+    sha256: 7956d704fdf8b05130acfef2064f5793e1e3ad51532c08a6fecba996552f8e2c
+    bytes: 4264
   helpers:
   - path: tools-dist/connectors/custom.cloudflare/bin/cloudflare_api.py
     sha256: 1cd0028ed282d96cc1d089c70a086457ad4485734035087f69a63508d563a66d
@@ -108,8 +108,8 @@ connectors:
   status: doc-only
   doc:
     path: connectors/custom.estama-r2/CONNECTOR.md
-    sha256: 4922e5b2ffd74c4a8972e869676e7b30b51561ee314ee159da9e88d963da4429
-    bytes: 3663
+    sha256: 49ead6ecd86de65a9abf001c9349d7157d0cbba5d042b4cfebcae6b9f753f089
+    bytes: 3639
   helpers: []
 - name: custom.estat
   status: both
@@ -170,18 +170,18 @@ connectors:
   status: both
   doc:
     path: connectors/custom.github-agy/CONNECTOR.md
-    sha256: 72c12798b29f8aea6b2bef6adfd92207129ba131f62fd136de338d0e4b2380ff
-    bytes: 4332
+    sha256: e28bfe865a31a262ac8a3769995ab38fb6e810170e2b645be8dab5e5de816887
+    bytes: 4324
   helpers:
   - path: tools-dist/connectors/custom.github-agy/bin/github_agy.py
-    sha256: 9f55f29f85558e0517c91746f11ea2acddf182b4306d1710e86fe4d42f96830f
-    bytes: 5430
+    sha256: db74b891ec55fa70c817f7e8892e73e9415d32e257ebbf70fd2349136258308b
+    bytes: 5422
 - name: custom.github-cli
   status: both
   doc:
     path: connectors/custom.github-cli/CONNECTOR.md
-    sha256: 606aeaf8d3c879d9da3ca4ff8fddfd67b6f0e0d26384a49b36b539ff9872f588
-    bytes: 5736
+    sha256: fd461a98777c6fe4dc86ed5666ecb6e44cbdabd242fcf98c9e02dc14bf998b98
+    bytes: 5728
   helpers:
   - path: tools-dist/connectors/custom.github-cli/bin/github_api.py
     sha256: 344e06948acd3d5194aa1adabe38ef0978a5cb43a48fe797b30e2502dcc7ea2a
@@ -277,15 +277,15 @@ connectors:
   status: both
   doc:
     path: connectors/custom.opencode/CONNECTOR.md
-    sha256: ee63501690514ff62e4f46deb66d1db11e6567461cbe5e3c0f6804dfe142e9cf
-    bytes: 8028
+    sha256: 2133d38cea275058e22e9b4f3783cee6488895fa6fee411c0780ded5366fd0b1
+    bytes: 8037
   helpers:
   - path: tools-dist/connectors/custom.opencode/README.md
-    sha256: 51b6161b3a4a424b91c70681c2610992e23f3a830a20780e13823356702fd15b
-    bytes: 7601
+    sha256: 1014826058533c7dfe7d14de9a0c36d4c18ec66d1cda5b045e4f47a7aef5db34
+    bytes: 7592
   - path: tools-dist/connectors/custom.opencode/bin/opencode_api.py
-    sha256: c99daaac0b65b4cb2f9b89950074a98a61e865ea1561fba44c87eeb0f80b8417
-    bytes: 5970
+    sha256: 7777eab1888b2b683a811bfbed5c912d1f1c2b28cec93f4c259cb8efadae5d2b
+    bytes: 6091
 - name: custom.plamo
   status: both
   doc:
