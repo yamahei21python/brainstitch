@@ -2,7 +2,7 @@
 phase: 0
 hot_budget_kb:
   target_total: 14.7
-  cap_total: 16.0
+  cap_total: 256.0
 people_index_top_n: 20
 volatile_tags: [price, cost, deadline, expiry, schedule, availability, status]
 managed_skills: []

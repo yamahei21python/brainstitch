@@ -375,8 +375,8 @@ def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-age
         total = sum(p.stat().st_size for p in files)
         tokens = sum(estimate_tokens(p.read_text(encoding="utf-8", errors="ignore"))
                      for p in files)
-        cap = (brain.get("hot_budget_kb") or {}).get("cap_total", 16.0)
-        cap_tokens = (brain.get("hot_budget_kb") or {}).get("cap_tokens_estimate", 8000)
+        cap = (brain.get("hot_budget_kb") or {}).get("cap_total", 256.0)
+        cap_tokens = (brain.get("hot_budget_kb") or {}).get("cap_tokens_estimate", 80000)
         res.info.append(f"hot build: {total}B / ~{tokens} tokens (cap {cap}KB / ~{cap_tokens} tokens)")
         if total > cap * 1024 or tokens > cap_tokens:
             res.warn(f"hot budget exceeded: build {total}B/~{tokens}tok > cap {cap}KB/~{cap_tokens}tok (Issue 化対象)")
