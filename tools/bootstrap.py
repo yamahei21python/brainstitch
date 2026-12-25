@@ -13,6 +13,7 @@ target は上書きしない。
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,28 @@ IGNORE = shutil.ignore_patterns(
 # サンプル instance のうち target ルートへ重ねるもの。
 # README.md 等の説明文書で public 側のファイルを上書きしない。
 SAMPLE_OVERLAY = ("agents", "config", "memory", "SOUL.md", "USER.md")
+
+
+def _init_managed_skills(target: Path) -> list[str]:
+    """managed_skills 認可リストを同梱 skill の表明から初期化する。
+
+    validate は instance で managed 不一致を error にするため、サンプル
+    の空リストのままでは新規 instance が最初から落ちる。同梱された
+    managed=true（retired 除く）を初期値とし、以後の追加・削除は
+    instance 側で明示的に編集する。
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from check_skill_duplicates import managed_report
+    managed = managed_report(target)["skill_yaml_managed_true"]
+    brain = target / "config" / "brain.yaml"
+    if brain.is_file():
+        text = brain.read_text(encoding="utf-8")
+        line = "managed_skills: [" + ", ".join(managed) + "]"
+        text, n = re.subn(r"^managed_skills:.*$", line, text, flags=re.M)
+        if n == 0:
+            text = text.rstrip("\n") + "\n" + line + "\n"
+        brain.write_text(text, encoding="utf-8")
+    return managed
 
 
 def _copy(source: Path, target: Path) -> None:
@@ -58,6 +81,7 @@ def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
                             ignore=IGNORE)
         elif item.is_file():
             shutil.copyfile(item, target / name)
+    managed = _init_managed_skills(target)
     if init_git:
         subprocess.run(["git", "-C", str(target), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(target), "config", "user.name",
@@ -69,7 +93,8 @@ def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
                         "bootstrap: public toolkit + sample instance"], check=True)
     files = sum(1 for p in target.rglob("*")
                 if p.is_file() and ".git" not in p.parts)
-    return {"target": str(target), "files": files, "init_git": init_git}
+    return {"target": str(target), "files": files, "init_git": init_git,
+            "managed_skills": managed}
 
 
 def main(argv=None) -> int:
