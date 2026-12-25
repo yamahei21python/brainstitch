@@ -6,3 +6,4 @@ hosts:
     # プレースホルダ（実 App ID / Installation ID は instance 側で置き換える）
     app_id: "<your-app-id>"
     installation_id: "<your-installation-id>"
+    key_path: "~/.config/muse-brain/app-example-agent.pem"

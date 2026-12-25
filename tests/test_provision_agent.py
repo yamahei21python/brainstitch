@@ -80,17 +80,8 @@ class ProvisionTest(unittest.TestCase):
         root = Path(self.tmp.name)
         self.repo = root / "repo"
         bootstrap.bootstrap(REPO_ROOT, self.repo)
-        # 実 instance には root USER.md / decisions/ がある（public単体には無い）
-        (self.repo / "USER.md").write_text("# user\n", encoding="utf-8")
+        # 実 instance には decisions/ がある（public単体には無い）
         (self.repo / "decisions").mkdir(exist_ok=True)
-        hosts = self.repo / "config" / "hosts.yaml"
-        text = hosts.read_text(encoding="utf-8")
-        if "key_path" not in text:
-            text = text.replace(
-                "    app_id:",
-                '    key_path: "~/.config/muse-brain/app-example.pem"\n'
-                "    app_id:", 1)
-            hosts.write_text(text, encoding="utf-8")
         self.home = root / "home"
         self.home.mkdir()
 

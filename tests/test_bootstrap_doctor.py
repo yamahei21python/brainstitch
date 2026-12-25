@@ -29,6 +29,10 @@ class BootstrapDoctorTest(unittest.TestCase):
             self.assertTrue((target / "tools" / "validate.py").is_file())
             self.assertTrue((target / "config" / "brain.yaml").is_file())
             self.assertTrue((target / "config" / "hosts.yaml").is_file())
+            # サンプル instance のルートコアファイルも重なる（provision の
+            # core content-sync 元: USER/SOUL）
+            self.assertTrue((target / "USER.md").is_file())
+            self.assertTrue((target / "SOUL.md").is_file())
             self.assertGreater(result["files"], 0)
             # 旧サンプルfact（削除候補）は新規instanceへ伝播させない
             self.assertEqual(

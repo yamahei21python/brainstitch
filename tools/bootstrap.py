@@ -27,7 +27,7 @@ IGNORE = shutil.ignore_patterns(
 
 # サンプル instance のうち target ルートへ重ねるもの。
 # README.md 等の説明文書で public 側のファイルを上書きしない。
-SAMPLE_OVERLAY = ("agents", "config", "memory")
+SAMPLE_OVERLAY = ("agents", "config", "memory", "SOUL.md", "USER.md")
 
 
 def _copy(source: Path, target: Path) -> None:
@@ -49,12 +49,15 @@ def bootstrap(source: Path, target: Path, init_git: bool = False) -> dict:
     if target.exists():
         target.rmdir()
     _copy(source, target)
-    # サンプル instance をルートへ重ねる（config/・agents/・memory/ のみ）
+    # サンプル instance をルートへ重ねる（config/・agents/・memory/・
+    # ルートの SOUL.md / USER.md）
     for name in SAMPLE_OVERLAY:
         item = sample / name
         if item.is_dir():
             shutil.copytree(item, target / name, dirs_exist_ok=True,
                             ignore=IGNORE)
+        elif item.is_file():
+            shutil.copyfile(item, target / name)
     if init_git:
         subprocess.run(["git", "-C", str(target), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(target), "config", "user.name",
