@@ -303,7 +303,23 @@ def timer_step(repo: Path, agent: str, home: Path, calendar_repo: Path | None,
     if not decisions.is_dir():
         return _step("decisions_timer", "error",
                      f"decisions dir が無い: {decisions}")
+    def _unit_snapshot() -> dict[str, str | None]:
+        # installer が書く unit（user/system 両候補）の内容ハッシュ。
+        # 再実行で内容不変なら changed と表示しない（冪等表示）。
+        snap: dict[str, str | None] = {}
+        for _scope, path in verify_adoption._timer_units(home):
+            for name in ("ai-activity-project.timer",
+                         "ai-activity-project.service"):
+                p = path.parent / name
+                snap[str(p)] = _sha(p)
+        return snap
+
+    before = _unit_snapshot()
     if not apply:
+        if before:
+            return _step("decisions_timer", "ok",
+                         "ai-activity-project.timer 設置済み"
+                         "（installer 再実行で内容確認）")
         return _step("decisions_timer", "would-change",
                      f"install-project-timer.sh を実行（{agent}）")
     env = {**os.environ, "HOME": str(home)}
@@ -312,6 +328,10 @@ def timer_step(repo: Path, agent: str, home: Path, calendar_repo: Path | None,
     if r.returncode != 0:
         return _step("decisions_timer", "error",
                      "installer 失敗: " + _tail(r.stderr or r.stdout))
+    after = _unit_snapshot()
+    if before and before == after:
+        return _step("decisions_timer", "ok",
+                     "ai-activity-project.timer 設置済み（変更なし）")
     return _step("decisions_timer", "changed",
                  "ai-activity-project.timer を設置")
 
