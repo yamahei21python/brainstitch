@@ -46,5 +46,7 @@ frontmatter）が正本であり、本ファイルはその索引である。
 - skill を追加したら `skill.yaml` に `license` を書く（第三者物は `origin` も）。
   tools-dist にコンポーネントを追加したら `tools-dist/COMPONENTS.yaml` に
   `path` と `license` を書く。どちらも欠落は `tools/validate.py` が error にする。
+  `license` が Apache-2.0 でない skill は `origin` 必須で、本ファイルへの
+  `skills/<name>/` 記載も必須（欠落は同じく error）。
 - 「未確認」のものは、来歴が確認できた時点で確定表記へ移す。
   確認できない間は未確認と明記したまま公開する。
