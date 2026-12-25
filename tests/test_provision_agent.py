@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -76,6 +77,13 @@ class DistScopeTest(unittest.TestCase):
 
 class ProvisionTest(unittest.TestCase):
     def setUp(self):
+        # 実VMの system unit 有無に依存しないよう探索先を空dirへ差し替える
+        self._sysdir = tempfile.TemporaryDirectory()
+        patcher = mock.patch.object(
+            verify_adoption, "SYSTEM_UNIT_DIR", Path(self._sysdir.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._sysdir.cleanup)
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.repo = root / "repo"
@@ -213,6 +221,26 @@ class ProvisionTest(unittest.TestCase):
         self.assertTrue(any(c[:3] == ["bash", str(inst), AGENT]
                             for c in runner.calls), runner.calls)
 
+    def test_timer_second_run_reports_ok_not_changed(self):
+        cal = Path(self.tmp.name) / "calendar"
+        inst = cal / "deploy" / "install-project-timer.sh"
+        inst.parent.mkdir(parents=True)
+        inst.write_text("#!/bin/sh\n", encoding="utf-8")
+        config = Path(self.tmp.name) / "calendar-config.json"
+        config.write_text("{}", encoding="utf-8")
+        # 既に設置済みの unit がある状態で installer が内容を変えない
+        unit = self.home / ".config" / "systemd" / "user"
+        unit.mkdir(parents=True)
+        (unit / "ai-activity-project.timer").write_text(
+            "[Timer]\n", encoding="utf-8")
+        (unit / "ai-activity-project.service").write_text(
+            "[Service]\n", encoding="utf-8")
+        out = self._provision(FakeRunner(), apply=True, skip_timer=False,
+                              calendar_repo=cal, calendar_config=config)
+        timer = next(s for s in out["steps"]
+                     if s["step"] == "decisions_timer")
+        self.assertEqual(timer["action"], "ok", timer)
+
     def test_optional_components(self):
         runner = FakeRunner()
         out = self._provision(runner, apply=True,
@@ -232,6 +260,14 @@ class ProvisionTest(unittest.TestCase):
 
 
 class VerifyAdoptionExtrasTest(unittest.TestCase):
+    def setUp(self):
+        self._sysdir = tempfile.TemporaryDirectory()
+        patcher = mock.patch.object(
+            verify_adoption, "SYSTEM_UNIT_DIR", Path(self._sysdir.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._sysdir.cleanup)
+
     def _base(self, tmp: Path):
         repo = tmp / "repo"
         bootstrap.bootstrap(REPO_ROOT, repo)
@@ -292,6 +328,37 @@ class VerifyAdoptionExtrasTest(unittest.TestCase):
             self.assertEqual(report.todo, [])
             self.assertTrue(any("decisions投影timer" in m
                                 for m in report.manual))
+
+    def test_timer_system_unit_enabled_despite_user_bus_failure(self):
+        # root VM: 旧user unit残存＋system unit有効。userだけ見ると誤判定
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, home, env_file, hooks_dir = self._base(Path(tmp))
+            unit = home / ".config" / "systemd" / "user"
+            unit.mkdir(parents=True)
+            (unit / "ai-activity-project.timer").write_text(
+                "[Timer]\n", encoding="utf-8")
+            (Path(self._sysdir.name)
+             / "ai-activity-project.timer").write_text(
+                "[Timer]\n", encoding="utf-8")
+
+            def fake_run(cmd, **kw):
+                if "--user" in cmd:
+                    return SimpleNamespace(
+                        returncode=1, stdout="",
+                        stderr="Failed to connect to bus: No medium found")
+                return SimpleNamespace(returncode=0, stdout="enabled\n",
+                                       stderr="")
+
+            with mock.patch.object(verify_adoption.shutil, "which",
+                                   return_value="/usr/bin/systemctl"), \
+                    mock.patch.object(verify_adoption.subprocess, "run",
+                                      side_effect=fake_run):
+                report = verify_adoption.verify(
+                    repo, AGENT, env_file, hooks_dir, home=home,
+                    check_timer=True)
+            self.assertEqual(report.todo, [])
+            self.assertTrue(any("decisions投影timer 登録済み" in m
+                                for m in report.done), report.done)
 
 
 if __name__ == "__main__":

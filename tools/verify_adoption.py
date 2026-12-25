@@ -225,42 +225,71 @@ def _check_core_files(report: Report, repo: Path, home: Path,
                             "（config/modes.yaml を確認）")
 
 
-def _timer_unit(home: Path) -> tuple[str, Path] | None:
-    """decisions 投影 timer の unit ファイル（user 優先・system 代替）。"""
-    user = home / ".config" / "systemd" / "user" / "ai-activity-project.timer"
+SYSTEM_UNIT_DIR = Path("/etc/systemd/system")
+TIMER_UNIT_NAME = "ai-activity-project.timer"
+
+
+def _timer_units(home: Path,
+                 system_dir: Path | None = None) -> list[tuple[str, Path]]:
+    """decisions 投影 timer の unit 候補（user・system 両方）。
+
+    root 実行で user bus が無い VM では installer が system unit へ
+    入れる一方、旧 user unit が残ることがある。片方だけ見ると
+    「有効でない」と誤判定するため、存在する候補を全部返す。
+    """
+    units = []
+    user = home / ".config" / "systemd" / "user" / TIMER_UNIT_NAME
     if user.is_file():
-        return "--user", user
-    system = Path("/etc/systemd/system/ai-activity-project.timer")
+        units.append(("--user", user))
+    system = (system_dir if system_dir is not None
+              else SYSTEM_UNIT_DIR) / TIMER_UNIT_NAME
     if system.is_file():
-        return "", system
-    return None
+        units.append(("", system))
+    return units
+
+
+def _timer_unit(home: Path) -> tuple[str, Path] | None:
+    units = _timer_units(home)
+    return units[0] if units else None
 
 
 def _check_decisions_timer(report: Report, home: Path) -> None:
-    unit = _timer_unit(home)
-    if unit is None:
+    units = _timer_units(home)
+    if not units:
         report.ng("decisions投影timer未設置: ai-activity-project.timer が無い"
                   "（AI-activity-calendar deploy/install-project-timer.sh）")
         return
-    scope, path = unit
     if not shutil.which("systemctl"):
         report.manual_check(
-            f"decisions投影timer unit あり（{path}）。systemctl が無いため"
-            "有効状態は手動確認")
+            f"decisions投影timer unit あり（{units[0][1]}）。systemctl が"
+            "無いため有効状態は手動確認")
         return
-    cmd = ["systemctl", *([scope] if scope else []), "is-enabled",
-           "ai-activity-project.timer"]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.SubprocessError) as exc:
-        report.manual_check(f"decisions投影timer の systemctl 確認不能: "
-                            f"{type(exc).__name__}")
-        return
-    if r.returncode == 0:
-        report.ok(f"decisions投影timer 登録済み（{path}）")
+    inconclusive: list[str] = []
+    disabled: list[str] = []
+    for scope, path in units:
+        cmd = ["systemctl", *([scope] if scope else []), "is-enabled",
+               TIMER_UNIT_NAME]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=15)
+        except (OSError, subprocess.SubprocessError) as exc:
+            inconclusive.append(f"{path}: {type(exc).__name__}")
+            continue
+        if r.returncode == 0:
+            report.ok(f"decisions投影timer 登録済み（{path}）")
+            return
+        out = (r.stderr or r.stdout).strip()
+        # user bus 無し等の接続不能は「無効」ではなく判定不能。
+        if "Failed to connect to bus" in out or "No medium found" in out:
+            inconclusive.append(f"{path}: {out[:120]}")
+        else:
+            disabled.append(f"{path}: {out[:120]}")
+    if inconclusive:
+        report.manual_check("decisions投影timer の systemctl 確認不能: "
+                            + " / ".join(inconclusive))
     else:
-        report.ng(f"decisions投影timer が有効でない（{path}）: "
-                  f"{(r.stderr or r.stdout).strip()[:120]}")
+        report.ng("decisions投影timer が有効でない: "
+                  + " / ".join(disabled))
 
 
 def _check_registration(report: Report, repo: Path, hooks: list[dict],
