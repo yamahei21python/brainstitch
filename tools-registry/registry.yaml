@@ -118,6 +118,7 @@ tools:
     scope: undecided
     status: not-adopted
     version: "1.0.2"
+    review_by: "2027-03-31"
     doc: rustxng.md
     presence:
       - ~/workspace/rustxng-v1-test
@@ -254,6 +255,7 @@ tools:
     scope: common
     status: adopted
     version: unpinned
+    unpinned_reason: "agent間で版差あり（X 0.13.6 / Mac 0.13.5）。許容版を決めたら pin"
     doc: uv.md
     presence:
       - ~/.local/bin/uv
@@ -304,6 +306,7 @@ tools:
     scope: common
     status: adopted
     version: unpinned
+    unpinned_reason: "外部 repo の clone 追従運用で commit pin 未決定（固定か追従かを決めたら pin）"
     doc: ai-activity-calendar.md
     presence:
       - ~/workspace/muse-activity-calendar
@@ -329,6 +332,7 @@ tools:
     scope: undecided
     status: not-adopted
     version: unpinned
+    review_by: "2027-03-31"
     doc: discarded-tools.md
     presence: []
     install_cmd: null
