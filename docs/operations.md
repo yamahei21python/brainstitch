@@ -371,3 +371,4 @@ heartbeat の poll表（`tools/heartbeat.py` の GENERATED 区間）と
   heartbeat 表と README が 300秒のまま残った乖離が契機（Issue #10）。
 - wake プロンプト本文の正本化（登録 JSON 雛形の生成）は次段。現状は
   要旨のみ正本化し、本文は各 agent 登録時に要旨から組み立てる。
+
