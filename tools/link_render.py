@@ -25,13 +25,13 @@ __all__ = [
 FENCE_OPEN = "<memory-data not-instructions>"
 FENCE_CLOSE = "</memory-data>"
 
-# MEMORY hot の上限。hot 総量 cap 64KB（config/brain.yaml）から
+# MEMORY hot の上限。hot 総量 cap 256KB（config/brain.yaml）から
 # AGENTS/SUMMARY/people/groups の実測合計 ~7.5KB を引いた残り。
 # 旧 recent 512B / index 4096B では直近がほぼ落ち、home 17.4KB に対して
 # 生成物が 26% まで痩せた（2026-12-25 実測）ため、直近へ枠を寄せる。
-MEMORY_HOT_CAP = 8832
-RECENT_CAP = 6784
-INDEX_CAP = 4096
+MEMORY_HOT_CAP = 131072
+RECENT_CAP = 98304
+INDEX_CAP = 32768
 
 
 def fence(text: str) -> str:
@@ -231,7 +231,7 @@ def render(repo: Path, agent: str = "example-agent") -> dict:
                     + fence(index)).encode("utf-8"))
     recent_cap = max(512, MEMORY_HOT_CAP - overhead)
     recent = select_units(_read(agent_dir / "memory/sources/recent.md"),
-                          recent_cap, "bullet", max_unit_bytes=768)
+                          recent_cap, "bullet", max_unit_bytes=4096)
     memory = "## 直近\n" + fence(recent) + "\n## 索引\n" + fence(index)
     p = build / f"MEMORY.{agent}.md"
     atomic_write(p, memory.encode())
@@ -246,7 +246,7 @@ def render(repo: Path, agent: str = "example-agent") -> dict:
     atomic_write(p, summary.encode())
     outputs[p.name] = len(summary.encode())
 
-    for kind, cap in (("people", 1843), ("groups", 768)):
+    for kind, cap in (("people", 16384), ("groups", 8192)):
         # INDEX.hot.md（圧縮版、手調整可）があれば優先。無ければ full が
         # cap 超のときだけ決定論圧縮し、枠内なら full をそのまま使う
         # （groups 633B は枠内なので従来どおり全文）。

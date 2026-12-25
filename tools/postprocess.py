@@ -89,7 +89,7 @@ def extract_recent_section(full_text: str) -> str:
     return text + "\n" if text.strip() else ""
 
 
-def people_hot(full_text: str, cap: int = 1843) -> str:
+def people_hot(full_text: str, cap: int = 16384) -> str:
     """INDEX.full から上位行を切り詰める決定的生成（rank 順は入力順を保持）。"""
     return truncate_bytes(full_text, cap)
 
@@ -161,18 +161,18 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
             # recent.md を手で更新する。archive に全文が残る）。
             outputs[f"agents/{agent}/memory/sources/recent.md"] = \
                 select_units(recent_text, RECENT_CAP, "bullet",
-                             max_unit_bytes=768).encode()
+                             max_unit_bytes=4096).encode()
         else:
             preserved.append(f"agents/{agent}/memory/sources/recent.md")
     elif kind in ("people", "groups"):
-        cap = 1843 if kind == "people" else 614
+        cap = 16384 if kind == "people" else 8192
         outputs[f"agents/{agent}/memory/{kind}/INDEX.full.md"] = text.encode()
         outputs[f"build/{kind.upper()}_INDEX.{agent}.md"] = \
             fence(people_hot(text, cap)).encode()
     elif kind == "alignment":
         outputs[f"agents/{agent}/alignment/SYNTHESIS.md"] = text.encode()
         outputs[f"build/SUMMARY.{agent}.md"] = \
-            fence(truncate_bytes(text, 1843)).encode()
+            fence(truncate_bytes(text, 16384)).encode()
     else:
         raise ValueError(f"unknown kind: {kind}")
     changed = []
