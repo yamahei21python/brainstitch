@@ -14,6 +14,20 @@
 
 - Check fare and payment on the operator page for the same service, including flat fare versus distance fare, cash, card and IC card acceptance, and whether payment happens on boarding or alighting.
 
+## Plan a route to a fixed departure
+
+- Check the actual timetable or a route planner for the travel date, the day type and the target arrival time before the first answer when the user will act on a local train, bus or monorail route to reach a fixed departure such as a flight. Give the departure and arrival time of each leg from that check.
+
+- Do not present rounded leg durations or an approximate leaving time as the plan, and label any time you could not check as an estimate beside the time itself. Name the source checked and the date it was checked for beside the route.
+
+- Carry the origin, the destination, the date, the target arrival time and the walking pace into `browser.browse` when a route planner page needs interaction, and ask it to return each leg time, the transfer waits and the fare split.
+
+- Work back from the check-in or security cutoff of the fixed departure, not from the departure time alone, and state the arrival time at the terminal that the plan targets. Add a larger buffer when the airport, station or transfer is unfamiliar to the user, and say how much buffer the plan holds before the cutoff.
+
+- Show the next earlier departure as well when one missed connection would eat the buffer, so the user can choose earlier without asking again. Recheck the timetable for the earlier option instead of subtracting minutes from the first plan, because transfer waits change the arrival by more than the departure shift.
+
+- Give a door-to-door leaving time that includes the walk to the first station, not only the first train departure. Offer the last departure that still meets the target arrival only as a comparison, and recommend the buffered one.
+
 ## Guide the user while moving
 
 - When guiding a user who is moving now, give one next step at a time, anchored to a landmark, sign or shopfront the user can see, then the stop name and direction. Street names alone lose a traveller in an unfamiliar city.

@@ -8,7 +8,8 @@ amends:
   reviewed_revision: 7db15b55544281e5b4c61c5a7ace94d871ec67244924a0ee6312359cfa0ef1ba
 skill_improvement:
   managed: true
-  status: active
+  status: retired
+  retired_reason: "2026-12-21 merged into local_transit_in_trip, which carries the same timetable-first correction for routes to a fixed departure"
   evidence_handles:
   - message:fdfdea66-2372-4cbc-80ab-2762c5b448c4
   - message:assistant-msg-01a26a43-2afd-716b-871b-0688b68dde9c

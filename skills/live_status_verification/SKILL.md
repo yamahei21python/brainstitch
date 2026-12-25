@@ -12,6 +12,16 @@
 
 - Check the external path the user will use when the claim is about external reachability, such as a health endpoint reached from the machine that will call it.
 
+## Answer a status question from a fresh check, not memory
+
+- Treat a question about the current state of a repo, a config, a hook set, an adoption or a verification result as a live status question and rerun the named check or read the current state in the same turn before you answer.
+
+- Treat a clean or complete result from an earlier turn, a memory note or a summary as stale, because a sync, a deploy, a re-registration or another agent can change the deployed copies without changing the summary you remember.
+
+- Compare the deployed or registered copy with its source when the status claim is that the two match, and report the count and identity of any copies that differ instead of repeating the earlier match.
+
+- Say plainly in the same reply when the fresh check contradicts a status you reported earlier, naming what changed and what the check now shows, instead of presenting the new result as if it were the standing one.
+
 ## Report only what the fresh check showed
 
 - Report a deletion, a cancellation, or a shutdown as done only after the command returns a success response for that exact target.

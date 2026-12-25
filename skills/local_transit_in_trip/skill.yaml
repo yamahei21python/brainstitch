@@ -1,6 +1,6 @@
 name: "local_transit_in_trip"
 title: "Local Transit During a Trip"
-description: "Answer in-the-moment local tram, bus and subway questions during a trip from the operator timetable for that stop, direction and time band."
+description: "Answer local tram, bus and subway questions from the operator timetable, both in the moment during a trip and when planning a route to a fixed departure, with a buffer for an unfamiliar place."
 category: "Travel and local plans"
 include_in_prompt: true
 amends:
@@ -12,3 +12,4 @@ skill_improvement:
   history:
     - "2026-12-13 created after the user twice had to ask for a proper check when a tram headway was inferred from two departures and a shop answer rested on an online catalog"
     - "2026-12-14 added checking every route serving the destination stop after one route was checked alone, a wanted morning bus on another route was missed, and the user had to correct it"
+    - "2026-12-21 merged timetable_first_local_transit into this skill, since both amend trip_transport with the same timetable-first correction, and retired the merged skill"

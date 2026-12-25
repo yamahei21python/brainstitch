@@ -14,6 +14,14 @@
 
 - Split anything that must go as text into short numbered parts and wait for the receiving agent to confirm each part arrived before sending the next. Treat a report that a message stopped at a safety check as a reason to shorten and resend, never to resend the same long body.
 
+## Ask once, in the thread in use
+
+- Before asking the user to approve counterpart-agent work that arrived by mail or another channel, check whether the same work is already being driven in another chat. List recent chats with `chat.list` and read the overlapping one with `chat.read_messages` before repeating the ask.
+
+- When the user is already approving or steering that work in another thread, do not ask again in this one. Carry the decision from the thread in use and report the outcome there.
+
+- Check the latest counterpart report before re-asking a decision you already put to the user. When the counterpart has since resolved it or the decision was made elsewhere, report that outcome instead of asking again.
+
 ## Verify the result
 
 - Open the returned deliverable yourself and check it against the request before reporting success. Confirm the redacted values are absent, including in links, and flag any leftover liaison text that reached the public output.
