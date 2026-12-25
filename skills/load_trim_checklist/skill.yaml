@@ -2,5 +2,6 @@ name: "load-trim-checklist"
 title: "load-trim-checklist"
 description: "Imported in Phase 1; metadata to be filled in."
 include_in_prompt: true
-managed: false
+skill_improvement:
+  managed: false
 license: Apache-2.0

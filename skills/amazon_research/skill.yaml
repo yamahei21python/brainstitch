@@ -2,5 +2,6 @@ name: "amazon-research"
 title: "amazon-research"
 description: "Imported in Phase 1; metadata to be filled in."
 include_in_prompt: true
-managed: false
+skill_improvement:
+  managed: false
 license: Apache-2.0
