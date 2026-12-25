@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from brain_common import load_yaml  # noqa: E402
 from envfile import expand_path, parse_env_file  # noqa: E402
 from hooks_config import (REGISTRATION_REL, build_registration,  # noqa: E402
                           check_hooks, load_hooks)
+from script_sync import dist_scripts  # noqa: E402
 
 REQUIRED_ENV_KEYS = ("MUSE_BRAIN_AGENT", "MUSE_BRAIN_REPO", "MUSE_BRAIN_PY",
                      "MUSE_BRAIN_APP_ID", "MUSE_BRAIN_INSTALLATION_ID")
@@ -169,9 +171,9 @@ def _check_repo_and_hooks(report: Report, repo: Path) -> list[dict]:
 def _check_installed_scripts(report: Report, repo: Path,
                              hooks_dir: Path) -> None:
     src_dir = repo / "tools-dist" / "hooks"
-    scripts = sorted(p for p in src_dir.iterdir()
-                     if p.is_file() and p.suffix in (".sh", ".py")) \
-        if src_dir.is_dir() else []
+    # 配布スクリプトの範囲は script_sync.dist_scripts が唯一正本
+    # （script_sync / provision_agent / ここで同じ関数を使う）。
+    scripts = dist_scripts(src_dir)
     if not scripts:
         report.ng(f"配布スクリプトが無い: {src_dir}")
         return
@@ -188,10 +190,77 @@ def _check_installed_scripts(report: Report, repo: Path,
     if bad:
         report.ng(f"配置スクリプトが正本と不一致（{hooks_dir}）: "
                   + "; ".join(bad)
-                  + " → adoption-guide の cp 手順でバイト同一に配置")
+                  + " → provision_agent.py --apply または adoption-guide の"
+                  "手順でバイト同一に配置")
     else:
         report.ok(f"配置スクリプト{len(scripts)}本が正本とバイト同一"
                   f"（{hooks_dir}）")
+
+
+def _check_core_files(report: Report, repo: Path, home: Path,
+                      agent: str) -> None:
+    """コアファイル（固定パス）の同期状態を link_sync.verify で確認する。"""
+    import link_sync
+    rows = link_sync.verify(repo, home, agent)
+    bad = []
+    checked = 0
+    for row in rows:
+        if row.get("enabled") is False:
+            continue
+        checked += 1
+        if not row.get("ok"):
+            fixed = Path(str(row.get("fixed", "")))
+            try:
+                label = fixed.relative_to(home).as_posix()
+            except ValueError:
+                label = str(row.get("key") or fixed)
+            bad.append(label)
+    if bad:
+        report.ng("コアファイル未同期: " + ", ".join(bad)
+                  + " → provision_agent.py --apply / link.py heal で同期")
+    elif checked:
+        report.ok(f"コアファイル同期 OK（{checked}件・{home}）")
+    else:
+        report.manual_check("コアファイルの同期状態を判定できない"
+                            "（config/modes.yaml を確認）")
+
+
+def _timer_unit(home: Path) -> tuple[str, Path] | None:
+    """decisions 投影 timer の unit ファイル（user 優先・system 代替）。"""
+    user = home / ".config" / "systemd" / "user" / "ai-activity-project.timer"
+    if user.is_file():
+        return "--user", user
+    system = Path("/etc/systemd/system/ai-activity-project.timer")
+    if system.is_file():
+        return "", system
+    return None
+
+
+def _check_decisions_timer(report: Report, home: Path) -> None:
+    unit = _timer_unit(home)
+    if unit is None:
+        report.ng("decisions投影timer未設置: ai-activity-project.timer が無い"
+                  "（AI-activity-calendar deploy/install-project-timer.sh）")
+        return
+    scope, path = unit
+    if not shutil.which("systemctl"):
+        report.manual_check(
+            f"decisions投影timer unit あり（{path}）。systemctl が無いため"
+            "有効状態は手動確認")
+        return
+    cmd = ["systemctl", *([scope] if scope else []), "is-enabled",
+           "ai-activity-project.timer"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as exc:
+        report.manual_check(f"decisions投影timer の systemctl 確認不能: "
+                            f"{type(exc).__name__}")
+        return
+    if r.returncode == 0:
+        report.ok(f"decisions投影timer 登録済み（{path}）")
+    else:
+        report.ng(f"decisions投影timer が有効でない（{path}）: "
+                  f"{(r.stderr or r.stdout).strip()[:120]}")
 
 
 def _check_registration(report: Report, repo: Path, hooks: list[dict],
@@ -251,7 +320,10 @@ def _check_registration(report: Report, repo: Path, hooks: list[dict],
 
 
 def verify(repo: Path, agent: str, env_file: Path, hooks_dir: Path,
-           registry_path: Path | None = None) -> Report:
+           registry_path: Path | None = None, *,
+           home: Path | None = None,
+           check_core: bool = False,
+           check_timer: bool = False) -> Report:
     report = Report()
     merged = _check_env(report, env_file, agent, repo)
     hooks = _check_repo_and_hooks(report, repo)
@@ -260,6 +332,12 @@ def verify(repo: Path, agent: str, env_file: Path, hooks_dir: Path,
         if registry_path is None and merged.get("MUSE_BRAIN_HOOKS_REGISTRY"):
             registry_path = expand_path(merged["MUSE_BRAIN_HOOKS_REGISTRY"])
         _check_registration(report, repo, hooks, agent, registry_path)
+    if check_core or check_timer:
+        home = home or Path.home()
+    if check_core:
+        _check_core_files(report, repo, home, agent)
+    if check_timer:
+        _check_decisions_timer(report, home)
     return report
 
 
@@ -278,6 +356,14 @@ def main(argv=None) -> int:
                         str(Path.home() / "hooks" / "scripts")))
     ap.add_argument("--hooks-registry", default=None,
                     help="登録一覧JSON（任意。無ければ要手動確認）")
+    ap.add_argument("--home", default=str(Path.home()),
+                    help="コアファイル・timer 確認に使う home（--check-core/--check-timer）")
+    ap.add_argument("--check-core", action="store_true",
+                    help="コアファイル（固定パス）の同期状態も確認")
+    ap.add_argument("--check-timer", action="store_true",
+                    help="decisions投影timer（ai-activity-project.timer）も確認")
+    ap.add_argument("--full", action="store_true",
+                    help="--check-core --check-timer を両方有効にする")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if not args.agent:
@@ -285,7 +371,10 @@ def main(argv=None) -> int:
     report = verify(expand_path(args.repo), args.agent, expand_path(args.env_file),
                     expand_path(args.hooks_dir),
                     expand_path(args.hooks_registry)
-                    if args.hooks_registry else None)
+                    if args.hooks_registry else None,
+                    home=expand_path(args.home),
+                    check_core=args.check_core or args.full,
+                    check_timer=args.check_timer or args.full)
     if args.json:
         print(json.dumps(report.as_dict(args.agent), ensure_ascii=False,
                          indent=2))

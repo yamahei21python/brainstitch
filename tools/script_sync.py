@@ -44,7 +44,10 @@ def _sha256(path: Path) -> str:
 
 
 def dist_scripts(src_dir: Path) -> list[Path]:
-    """配布対象: agent_env_loader.sh / muse-brain-*.sh / snapshot.py。"""
+    """配布対象（正本）: agent_env_loader.sh / muse-brain-*.sh / snapshot.py。
+
+    verify_adoption / provision_agent も同じ関数を使う（スコープの唯一正本）。
+    """
     if not src_dir.is_dir():
         return []
     out = []
