@@ -27,8 +27,10 @@ approved, reasons}` を返す。秘密・token の値は読まない・出さな
 `tools/gate.py audit-direct --repo . --count 20` は `config/brain.yaml` に
 `human_login` がある repo だけを監査対象にする（public 単体は対象外として
 skipped を返す）。指定がある repo では main 履歴の直近 commit
-から直接 push 疑い（マージコミット・初期コミット・GitHub Actions bot の
-自動コミット以外）を抽出し、疑いがあれば exit 1。`.github/workflows/validate-audit.yml`
+から直接 push 疑い（マージコミット・squash merge（件名末尾 `(#<PR番号>)`）・
+初期コミット・GitHub Actions bot の自動コミット以外）を抽出し、
+疑いがあれば exit 1。件名末尾の PR 番号は偽装可能なため最終確認は
+PR 紐付けで行う（#134）。`.github/workflows/validate-audit.yml`
 が 6 時間毎に実行し、疑いがあれば Issue を起票する。
 
 - ローカル git のみで判定する近似であり、PR 紐付けの最終確認は GitHub 側で行う。

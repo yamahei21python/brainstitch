@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -98,10 +99,13 @@ def audit_direct(repo: Path, count: int = 20) -> dict:
 
     判定:
     - マージコミット（`Merge pull request` 等の2親コミット）は対象外。
+    - squash merge（件名末尾が `(#<PR番号>)`。単一親のため旧判定では
+      全件が直接 push 疑いになる誤検知 #134）は対象外。
     - 初期コミット（親なし）は対象外。
     - GitHub Actions bot による自動コミット（curator 等）は対象外。
     - それ以外の直近コミットを直接 push 疑いとして返す。
-    ローカル git のみで判定する近似であり、最終確認は PR 紐付けで行う。
+    ローカル git のみで判定する近似であり、件名末尾の PR 番号は
+    直接 push でも偽装できるため、最終確認は PR 紐付けで行う。
     `human_login`（config/brain.yaml）が無い repo（public 単体等）では
     監査対象外として ok=True + skipped を返す。
     """
@@ -128,6 +132,8 @@ def audit_direct(repo: Path, count: int = 20) -> dict:
             continue  # マージコミット
         if subject.startswith("Merge pull request"):
             continue
+        if re.search(r"\(#\d+\)\s*$", subject):
+            continue  # squash merge（#134 誤検知対策）
         if email.endswith("@users.noreply.github.com") and \
                 "github-actions" in email:
             continue  # 中央実行 bot
