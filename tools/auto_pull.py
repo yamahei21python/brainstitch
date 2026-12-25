@@ -24,7 +24,7 @@ needs_agent=true だが、同一 signature の再通知は既定 6 時間抑止
 無音（乖離と誤判定しない）。
 
 token は URL・argv に載せず brain_git.git_auth_env（環境変数
-http.extraHeader）で渡す。stderr は mask_secrets で伏せる。
+http.extraHeader）で渡す。git の stderr は出力に含めない。
 fetch は refs/remotes/origin/main を更新するため、認証なし fetch
 が失敗する private repo でも drift_check が新鮮な ref で照合できる。
 """
@@ -41,7 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import default_state_dir, repo_lock  # noqa: E402
 from brain_git import (  # noqa: E402
-    git_auth_env, git_run, github_https_url, mask_secrets,
+    git_auth_env, git_run, github_https_url,
 )
 from github_app import GitHubApp  # noqa: E402
 
@@ -120,10 +120,10 @@ def fetch_origin_main(repo: Path, agent: str,
     r = _git(repo, "fetch", "-q", url,
              "+refs/heads/main:refs/remotes/origin/main", env=env)
     if r.returncode != 0:
-        detail = mask_secrets((r.stderr or "").strip(),
-                              (tok,) if tok else ())[-300:]
+        # stderr は出力に含めない（認証情報の混入経路を断つ。
+        # mask 済みでも CodeQL clear-text logging 指摘になる）。
         return {"status": "unknown", "reason": "fetch-failed",
-                "detail": detail}
+                "detail": "fetch 失敗（stderr は出力しない）"}
     return {"status": "ok"}
 
 
@@ -260,10 +260,9 @@ def run_auto_pull(repo: Path, home: Path, agent: str,
                           detail="pull 直前に状態変化、次 poll で再判定")
         r = _git(repo, "merge", "-q", "--ff-only", "origin/main")
         if r.returncode != 0:
-            detail = mask_secrets((r.stderr or "").strip())[-300:]
             return finish("skip-not-ff",
                           signature=f"not-ff:{head_sha}:{remote_sha}",
-                          detail=detail or "ff-only 不可")
+                          detail="ff-only 不可（stderr は出力しない）")
     state["signature"] = ""
     result.update(action="pulled", head=remote_sha[:7],
                   pulled_commits=behind)
