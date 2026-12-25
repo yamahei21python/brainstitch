@@ -170,6 +170,15 @@ def _content_sync_entry_inner(repo, home, agent, entry, key, state,
                                  "method": "content-sync",
                                  "synced_at": now_utc_iso()}
         return {**row, "action": "ok"}
+    # shrink guard: 生成物が home MEMORY の半分未満なら書かない。
+    # render の枠不足等で痩せた生成物が home の直近を消す経路を止める
+    # （archive 側の guard は postprocess.ingest 参照）。
+    if key == "memory_index" and fixed.is_file():
+        fixed_size = fixed.stat().st_size
+        if fixed_size >= 1024 and len(src_bytes) < fixed_size * 0.5:
+            row.update({"source_bytes": len(src_bytes),
+                        "fixed_bytes": fixed_size})
+            return {**row, "action": "skip-shrink-guard"}
     last_sha = (state.get(str(fixed)) or {}).get("last_sha")
     # 前回同期以降に固定パス側が変更された / 初回で内容が違う:
     # 上書きで消さず ingest 候補として退避してから同期する

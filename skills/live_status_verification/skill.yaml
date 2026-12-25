@@ -1,6 +1,6 @@
 name: live_status_verification
 title: Live Status Verification
-description: Check a service or run fresh in the same turn before you report it as up, serving, stable, or complete, and keep a dashboard or space synced with external services honest about unconfirmed, stale and failed state.
+description: Check a service or run fresh before reporting it up, stable or complete, run a named live device or phone call test before side checks, give interim status during long work, and keep a synced dashboard honest about unconfirmed, stale and failed state.
 category: Work and knowledge
 include_in_prompt: false
 skill_improvement:
@@ -18,6 +18,9 @@ skill_improvement:
   - message:ffb722bd-4a57-4466-8628-db4365264e85
   - message:52622b1d-a46a-441f-96a3-da65390435e2
   - message:0d1116b3-d9d8-4091-9418-e07fa6a81482
+  - message:fc9228c3-51dd-4e41-80b5-becdcd8e8c6a
+  - message:7e6a8e0d-5553-4109-92cb-e1ba2e0b6765
+  - message:90cbf5ba-86d3-49c9-8a0e-b0146cac35ed
   measurement:
     proxy_metric_id: objective_success_rate
     success_criterion: In the next 30 days at least one live-status report appears in evidence and it cites a fresh same-turn check, with no false-stable report and no completion reported from launch acceptance or command invocation alone. A window with no live-status report is inconclusive rather than a pass.

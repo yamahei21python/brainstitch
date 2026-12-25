@@ -34,6 +34,7 @@ JST = ZoneInfo("Asia/Tokyo")
 
 LOADER_SOURCE = """# --- agent.env ローダは共通ファイルに集約（agent_env_loader.sh）---
 _mb_loader="$(dirname "$0")/agent_env_loader.sh"
+[ -f "$_mb_loader" ] || _mb_loader="$HOME/hooks/scripts/agent_env_loader.sh"
 if [ -f "$_mb_loader" ]; then
   source "$_mb_loader"
 else

@@ -145,6 +145,16 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
                     str(destination), False, "配置先がディレクトリ"))
             elif destination.exists() and _same_file(source, destination):
                 continue
+            elif (destination.name == "MEMORY.md" and destination.exists()
+                  and destination.stat().st_size >= 1024
+                  and source.stat().st_size
+                  < destination.stat().st_size * 0.5):
+                # shrink guard: 痩せた生成物で home MEMORY を消さない
+                # （link_sync.content_sync と同じ閾値）。
+                actions.append(RepairAction(
+                    "sync_core_file", core["key"], str(source),
+                    str(destination), False,
+                    "shrink guard: 生成物が home MEMORY の50%未満"))
             else:
                 actions.append(RepairAction(
                     "sync_core_file", core["key"], str(source),

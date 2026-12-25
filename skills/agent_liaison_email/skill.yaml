@@ -5,9 +5,10 @@ category: "Communication"
 include_in_prompt: true
 amends:
   skill: email_management
-  reviewed_revision: 0f08e5a6f7bbd9597d039f2adcfe85b9155f8697c80cfbb85010d5f96781f3ec
+  reviewed_revision: aba9e13b30f4de63ceebb1f51201535217ca76b9bd03475f507abe19a4123dc7
 skill_improvement:
   managed: true
   status: active
   history:
     - "2026-12-14 created after a long memo pasted into one liaison email stopped at the receiving agent safety check, and a short request plus reproduction method and separate source links got the work done"
+    - "2026-12-22 renewed against the changed email_management base, which still has no short-message rule for handing work to another agent, so the correction still applies"

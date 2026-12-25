@@ -1,6 +1,6 @@
 name: claim_source_verification
 title: Claim Source Verification
-description: Check a factual claim, product variant, rule limit, whether a service can be connected, or whether an option exists in an area or market against its primary source and a wide sweep, keep a named anchor document separate from outside thresholds, recompute any derived total before stating it as settled, and retract it plainly when a source contradicts it.
+description: Check a claim, product variant, rule limit or cheapest and best-value used ranking against its primary source and a wide sweep, keep a named anchor document separate from outside thresholds, recompute any derived total before stating it as settled, and retract it plainly when a source contradicts it.
 category: Work and knowledge
 include_in_prompt: false
 skill_improvement:
@@ -22,6 +22,9 @@ skill_improvement:
   - message:62b066eb-0047-451a-b1f0-78ac09da4dd9
   - message:5e3e6132-3ac1-4139-98cc-fba674f535f2
   - message:0c4f33f7-8d0c-4ce3-995b-604e3b3e511d
+  - message:c1b6cca0-7f97-4f67-be76-b46f59516570
+  - message:b90f860b-f4f5-490c-8db4-bf00256d6ff4
+  - message:98d9a610-f934-444f-8801-5cd1e09771d1
   measurement:
     proxy_metric_id: objective_success_rate
     success_criterion: In the next 30 days at least one own capability, total, product variant or rule limit claim appears in evidence and it cites a primary source checked in the same turn, with any total recomputed from its line items, and no settled claim or correction is retracted after a later check contradicts it. A window with no such claim is inconclusive rather than a pass.

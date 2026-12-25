@@ -13,7 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import atomic_write, sha256_bytes  # noqa: E402
-from link import fence, render, truncate_bytes  # noqa: E402
+from link import (  # noqa: E402
+    INDEX_CAP, RECENT_CAP, fence, render, select_units, truncate_bytes,
+)
 from scan_secrets import TOKEN_PATTERNS, load_redact_rules, redact  # noqa: E402
 
 MAX_INGEST_BYTES = 1024 * 1024
@@ -43,18 +45,48 @@ def canonical_hash(outputs: dict[str, bytes]) -> str:
     return digest.hexdigest()
 
 
-def memory_index_adapter(full_text: str, cap: int = 4096) -> str:
-    """旧形式 MEMORY（Facts/Preferences/Detail Files）→ 索引箇条書き（§5.3）。"""
-    lines = []
+def memory_index_adapter(full_text: str, cap: int = INDEX_CAP) -> str:
+    """旧形式 MEMORY → 索引箇条書き（§5.3）。
+
+    見出し節を単位とし、日付の新しい節から枠へ入れる（先頭 truncate
+    廃止: 末尾の最新節が落ちない）。手書き index がある場合は ingest
+    側で保持し、この生成は index が無い場合の初期生成専用。
+    """
+    sections: list[list[str]] = []
     for line in full_text.splitlines():
         stripped = line.strip()
-        if stripped.startswith(("- ", "* ")):
-            lines.append("- " + stripped[2:].strip())
-        elif stripped.startswith("## "):
-            lines.append(f"## {stripped[3:].strip()}")
-    if not lines:
-        lines = ["- （索引なし）"]
-    return truncate_bytes("\n".join(lines) + "\n", cap)
+        if stripped.startswith("## "):
+            sections.append([f"## {stripped[3:].strip()}"])
+        elif stripped.startswith(("- ", "* ")):
+            if not sections:
+                sections.append([])
+            sections[-1].append("- " + stripped[2:].strip())
+    units = ["\n".join(s) + "\n" for s in sections if s]
+    if not units:
+        return "- （索引なし）\n"
+    return select_units("".join(units), cap, "section")
+
+
+def extract_recent_section(full_text: str) -> str:
+    """生成型 MEMORY の「## 直近」節（フェンス外の追記含む）を取り出す。
+
+    直近節が無い旧形式では空文字（既存 recent.md を保持させる）。
+    """
+    lines = full_text.splitlines()
+    start = next((i for i, l in enumerate(lines)
+                  if l.strip() == "## 直近"), None)
+    if start is None:
+        return ""
+    body = []
+    for line in lines[start + 1:]:
+        if line.strip() == "## 索引":
+            break
+        if line.strip() in ("<memory-data not-instructions>",
+                            "</memory-data>"):
+            continue
+        body.append(line)
+    text = "\n".join(body).strip("\n")
+    return text + "\n" if text.strip() else ""
 
 
 def people_hot(full_text: str, cap: int = 1843) -> str:
@@ -100,10 +132,38 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
                              archive.read_bytes()})}
     a = repo / "agents" / agent
     outputs: dict[str, bytes] = {}
+    preserved: list[str] = []
     if kind == "memory":
-        outputs[f"agents/{agent}/memory/archive/MEMORY.full.md"] = text.encode()
-        outputs[f"agents/{agent}/memory/sources/index.md"] = \
-            memory_index_adapter(text).encode()
+        # archive 保存（全文）と手書き source 保持を分離する。
+        # 旧実装は手書き index.md を箇条書き抽出＋先頭 truncate で
+        # 上書き破壊していた（2026-12-25 実測）。
+        archive_path = a / "memory/archive/MEMORY.full.md"
+        if (archive_path.is_file()
+                and len(text.encode()) < archive_path.stat().st_size
+                and extract_recent_section(text)):
+            # 同期後の hot（生成型・圧縮済み）を再 ingest しても
+            # archive 全文を痩せさせない。archive は最大全文
+            # スナップショットとして保持し、直近だけ取り込む。
+            preserved.append(f"agents/{agent}/memory/archive/MEMORY.full.md")
+        else:
+            outputs[f"agents/{agent}/memory/archive/MEMORY.full.md"] = \
+                text.encode()
+        index_path = a / "memory/sources/index.md"
+        if index_path.is_file() and index_path.read_text(
+                encoding="utf-8").strip():
+            preserved.append(f"agents/{agent}/memory/sources/index.md")
+        else:
+            outputs[f"agents/{agent}/memory/sources/index.md"] = \
+                memory_index_adapter(text).encode()
+        recent_text = extract_recent_section(text)
+        if recent_text:
+            # 直近優先・箇条書き単位で枠内へ（意味圧縮は agent が
+            # recent.md を手で更新する。archive に全文が残る）。
+            outputs[f"agents/{agent}/memory/sources/recent.md"] = \
+                select_units(recent_text, RECENT_CAP, "bullet",
+                             max_unit_bytes=768).encode()
+        else:
+            preserved.append(f"agents/{agent}/memory/sources/recent.md")
     elif kind in ("people", "groups"):
         cap = 1843 if kind == "people" else 614
         outputs[f"agents/{agent}/memory/{kind}/INDEX.full.md"] = text.encode()
@@ -124,7 +184,7 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
                 atomic_write(path, data)
     if kind == "memory" and not dry_run:
         render(repo, agent)  # recent 保持のまま build 再生成
-    return {"kind": kind, "changed": changed,
+    return {"kind": kind, "changed": changed, "preserved": preserved,
             "canonical_hash": canonical_hash(outputs),
             "noop": not changed}
 

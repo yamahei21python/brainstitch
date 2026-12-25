@@ -1,6 +1,6 @@
 name: ambiguous_question_disambiguation
 title: Ambiguous Question Disambiguation
-description: Ask which thing an ambiguous message, a bare alphanumeric code, or a product name shared by distinct products means before you answer it, instead of guessing the likeliest referent.
+description: Ask which thing an ambiguous message, a bare number or alphanumeric code, or a product name shared by distinct products means before you answer it, instead of guessing the likeliest referent.
 category: Communication
 include_in_prompt: true
 skill_improvement:
@@ -14,6 +14,9 @@ skill_improvement:
   - message:573e96f7-ebb0-4dca-96fb-d1e862dd5a18
   - message:assistant-msg-01a273e0-3d85-76bb-9e9b-8c17797d9588
   - message:a86d3898-8e43-4095-948e-b05b8aaf6b50
+  - message:e3e84de2-41e7-4b2f-b90f-2060d0883e33
+  - message:assistant-msg-01a2a53a-6b05-7e47-9ca8-1295703ef52e
+  - message:4b92f62e-fcf3-4273-bc34-69a35c2b4705
   measurement:
     proxy_metric_id: objective_success_rate
     success_criterion: In the next 30 days at least one ambiguous short question or bare code appears in evidence and the agent asks which referent the user means before answering, with no user correction that the referent was wrong. A window with no ambiguous short question or bare code is inconclusive rather than a pass.
@@ -23,3 +26,5 @@ skill_improvement:
   review_after: 2027-01-13T21:50:00+09:00
   reviewed_at: 2026-12-14T21:50:00+09:00
   run_id: sirun_ecff387ef3054112a896921baac6d3df
+  history:
+  - '2026-12-25 added bare-number readings after a bare 1.8 was offered as storage free or memory used, the user picked memory used, then corrected it to the memory ceiling, a third reading the choices had left out'
