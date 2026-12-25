@@ -84,7 +84,7 @@ export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {}
     },
     async pruneRateLimits(beforeEpoch) {
       for (const key of [...rateCounts.keys()]) {
-        const start = Number.parseInt(key.split(":")[1], 10);
+        const start = Number.parseInt(key.slice(key.lastIndexOf(":") + 1), 10);
         if (Number.isFinite(start) && start < beforeEpoch) rateCounts.delete(key);
       }
     },

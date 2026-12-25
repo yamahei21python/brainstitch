@@ -61,10 +61,11 @@ async function setup() {
   return { store, handler };
 }
 
-function req(path, { method = "GET", token, body } = {}) {
+function req(path, { method = "GET", token, body, headers = {} } = {}) {
   return new Request(`https://sync.example${path}`, {
     method,
     headers: {
+      ...headers,
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
@@ -352,8 +353,11 @@ test("admin endpoints: auth scope, issue/rotate/revoke tokens, summary", async (
   }));
   const rotatedBody = await rotated.json();
   assert.notEqual(rotatedBody.token, issuedBody.token);
+  // 未認証（旧トークン含む）の未知パスは 401、認証済みの未知パスだけ 404
   assert.equal(
-    (await handler(req("/v1/gone", { token: issuedBody.token }))).status, 404);
+    (await handler(req("/v1/gone", { token: issuedBody.token }))).status, 401);
+  assert.equal(
+    (await handler(req("/v1/gone", { token: rotatedBody.token }))).status, 404);
   // 旧トークンで status を読むと 401
   assert.equal(
     (await handler(req("/v1/status?agent=NewMuse", { token: issuedBody.token }))).status,
@@ -639,4 +643,97 @@ test("GET desired/status are rate limited per agent", async () => {
     (await handler(req("/v1/desired?agent=TestMuse",
       { token: "admin-token" }))).status, 200);
   assert.equal((await handler(req("/v1/health"))).status, 200);
+});
+
+test("POST /v1/status recomputes conformance server-side", async () => {
+  const { store, handler } = await setup();
+  // クライアントは ok と申告するが measured の script hash は改ざん
+  const forged = conformingStatus();
+  forged.measured.scripts[0].sha256 = sha("tampered");
+  const res = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: forged,
+  }));
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).conformance, "drift");
+  assert.equal(store._statuses[0].conformance, "drift");
+  assert.equal(store._driftEvents.length, 1);
+  assert.equal(store._driftEvents[0].target, "tool.sh");
+  const summary = await handler(req("/v1/admin/summary", {
+    token: "admin-token",
+  }));
+  const row = (await summary.json()).agents.find((r) => r.agent === "TestMuse");
+  assert.equal(row.conformance, "drift");
+  assert.equal(row.drift_count, 1);
+
+  // 逆: クライアントは drift と申告するが measured は適合 → サーバは ok
+  const claimed = conformingStatus({
+    conformance: "drift",
+    drifts: [{
+      kind: "script", target: "tool.sh", reason: "hash_mismatch",
+      expected_sha256: sha("tool v1"), actual_sha256: sha("nope"),
+    }],
+  });
+  const ok = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: claimed,
+  }));
+  assert.equal((await ok.json()).conformance, "ok");
+  assert.equal(store._statuses[1].conformance, "ok");
+  assert.equal(store._statuses[1].payload.drifts.length, 0);
+  assert.equal(store._driftEvents.length, 1);
+});
+
+test("POST /v1/status stores unknown when desired is unavailable", async () => {
+  const store = createMemoryStore({ agents: { TestMuse: sha("agent-token") } });
+  const handler = createHandler({
+    store, now: () => new Date("2026-12-21T00:02:00Z"),
+  });
+  const res = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).conformance, "unknown");
+  assert.equal(store._statuses[0].conformance, "unknown");
+  assert.equal(store._driftEvents.length, 0);
+});
+
+test("unauthenticated requests are rate limited per client IP", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+    desired: { TestMuse: DESIRED },
+  });
+  const handler = createHandler({
+    store, now: () => new Date("2026-12-21T00:02:00Z"),
+    ipRateLimitPerMin: 2,
+  });
+  const ip = { "cf-connecting-ip": "203.0.113.7" };
+  for (let i = 0; i < 2; i++) {
+    const res = await handler(req("/v1/status", {
+      method: "POST", headers: ip, body: conformingStatus(),
+    }));
+    assert.equal(res.status, 401);
+  }
+  const blocked = await handler(req("/v1/status", {
+    method: "POST", headers: ip, body: conformingStatus(),
+  }));
+  assert.equal(blocked.status, 429);
+  // 別 IP は影響を受けない
+  const other = await handler(req("/v1/status", {
+    method: "POST", headers: { "cf-connecting-ip": "198.51.100.9" },
+    body: conformingStatus(),
+  }));
+  assert.equal(other.status, 401);
+  // health は公開のまま（IP 制限の対象外）
+  for (let i = 0; i < 3; i++) {
+    assert.equal(
+      (await handler(req("/v1/health", { headers: ip }))).status, 200);
+  }
+});
+
+test("unknown paths do not reveal route existence without auth", async () => {
+  const { handler } = await setup();
+  assert.equal((await handler(req("/nope"))).status, 401);
+  assert.equal(
+    (await handler(req("/nope", { token: "wrong" }))).status, 401);
+  assert.equal(
+    (await handler(req("/nope", { token: "agent-token" }))).status, 404);
 });

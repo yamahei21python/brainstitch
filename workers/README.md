@@ -50,7 +50,12 @@ admin は secret `ADMIN_TOKEN_SHA256`（hash のみ）。
 - 監査ログ: admin の token 発行/rotate/無効化を `admin_events` に記録。
   status 報告/drift-proposal で `agent_activity.last_used_at` を更新。
 - レート制限: agent の POST/DELETE を `RATE_LIMIT_PER_MIN`（既定 60）で制限
-  （D1 `rate_limits`、超過は 429）。
+  （D1 `rate_limits`、超過は 429）。加えて非公開パス全体（未認証・未知パス
+  含む）に IP 単位の試行制限 `IP_RATE_LIMIT_PER_MIN`（既定 120、`cf-connecting-ip`
+  基準）を認証・body 読込前に適用する。未認証の未知パスは 401（認証済みのみ 404）。
+- status の `conformance` はクライアント申告を採用せず、desired と `measured` を
+  サーバ側で再照合した値を保存する（desired 取得不可・不正なら `unknown`）。
+  履歴・summary もこの値を返す。
 - `GET /v1/desired` は ETag / If-None-Match（304）対応。KV の値が
   `{"$blob":"<sha256>"}` のときは `desired-blob:<sha256>` を解決する。
 - status には hash とメタデータのみ（本文系キーは拒否）。
