@@ -303,7 +303,23 @@ def timer_step(repo: Path, agent: str, home: Path, calendar_repo: Path | None,
     if not decisions.is_dir():
         return _step("decisions_timer", "error",
                      f"decisions dir が無い: {decisions}")
+    def _unit_snapshot() -> dict[str, str | None]:
+        # installer が書く unit（user/system 両候補）の内容ハッシュ。
+        # 再実行で内容不変なら changed と表示しない（冪等表示）。
+        snap: dict[str, str | None] = {}
+        for _scope, path in verify_adoption._timer_units(home):
+            for name in ("ai-activity-project.timer",
+                         "ai-activity-project.service"):
+                p = path.parent / name
+                snap[str(p)] = _sha(p)
+        return snap
+
+    before = _unit_snapshot()
     if not apply:
+        if before:
+            return _step("decisions_timer", "ok",
+                         "ai-activity-project.timer 設置済み"
+                         "（installer 再実行で内容確認）")
         return _step("decisions_timer", "would-change",
                      f"install-project-timer.sh を実行（{agent}）")
     env = {**os.environ, "HOME": str(home)}
@@ -312,6 +328,10 @@ def timer_step(repo: Path, agent: str, home: Path, calendar_repo: Path | None,
     if r.returncode != 0:
         return _step("decisions_timer", "error",
                      "installer 失敗: " + _tail(r.stderr or r.stdout))
+    after = _unit_snapshot()
+    if before and before == after:
+        return _step("decisions_timer", "ok",
+                     "ai-activity-project.timer 設置済み（変更なし）")
     return _step("decisions_timer", "changed",
                  "ai-activity-project.timer を設置")
 
@@ -382,12 +402,19 @@ def _resolve_venv(venv: Path | None, existing_env: dict[str, str],
     return home / DEFAULT_VENV_NAME
 
 
+def _expand_with_home(value: str, home: Path) -> Path:
+    value = str(value)
+    if value == "~" or value.startswith("~/"):
+        return home / value[2:] if value.startswith("~/") else home
+    return expand_path(value)
+
+
 def _remaining(steps: list[dict], row: dict, state_dir: Path,
-               agent: str) -> list[str]:
+               agent: str, home: Path) -> list[str]:
     remaining = []
     key_path = row.get("key_path")
     if key_path:
-        kp = expand_path(str(key_path))
+        kp = _expand_with_home(key_path, home)
         if not kp.is_file():
             remaining.append(
                 f"App 鍵を本人が配置: {kp}（秘密。provision は作成しない）")
@@ -470,7 +497,7 @@ def provision(repo: Path, agent: str, *, home: Path | None = None,
     return {
         "agent": agent, "repo": str(repo), "apply": apply,
         "home": str(home), "ok": ok, "steps": steps,
-        "remaining": _remaining(steps, row, state_dir, agent),
+        "remaining": _remaining(steps, row, state_dir, agent, home),
         "verify": verify_info,
     }
 

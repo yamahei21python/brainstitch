@@ -110,6 +110,26 @@ python tools/export_public.py --repo . --dry-run        # 対象と検査結果�
 形式で、特定の AI 製品に依存しません。エンジンだけ組み替えてもデータは
 そのまま残ります。
 
+## 動作環境と依存
+
+- **Python 3.12 / 3.13**（CI の fresh-clone matrix で検証。テストは `tomllib` を使うため 3.11 以上が前提）
+  - 本体（`tools/`）は標準ライブラリ中心。追加依存は `requirements.txt` で pin:
+    `python3 -m pip install -r requirements.txt`（PyYAML / cryptography / requests）
+  - `cryptography` は GitHub App JWT 署名（`tools/github_app.py`）に必要。無い環境は dry-run のみ
+- **Node.js 22 / 24**（Workers API のテスト時のみ: `cd workers && node --test test/*.test.js`。本番は Cloudflare Workers 上で動作）
+- **外部 CLI**（用途別。必須は `git` と `bash` だけ）:
+
+| CLI | 必須/任意 | 用途 |
+|---|---|---|
+| `git` | 必須 | clone / pull / commit / `tools/import_code.py`（pin 取り込み） |
+| `bash` | 必須 | hook スクリプト実行（`tools-dist/hooks/*.sh`）と構文検査（`bash -n`） |
+| `wrangler` | 任意 | Workers デプロイ（`tools/deploy_worker.py`）と KV 投入（`tools/publish_desired.py --kv`） |
+| `systemctl` | 任意 | decisions 投影 timer 等の systemd 管理（無い環境は手動確認） |
+| `shellcheck` | 任意 | `tools/doctor.py` の hook 検査（無ければ skip） |
+| `node` / `npm` | 任意（開発時） | Workers テスト（Workers 本体の実行は Cloudflare 側） |
+
+- Cloudflare アカウントは任意（Workers / D1 / KV を使う場合のみ。無料枠の範囲で運用）
+
 ## 無料運用の前提
 
 - git ホスティングは無料プランの private リポジトリで足りる規模を前提に

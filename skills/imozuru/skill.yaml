@@ -3,3 +3,5 @@ title: "imozuru — Primary-Source Research"
 description: "Research an unfamiliar field imozuru-style: map its terms, central people and venues first, then follow citations, links and authors to the original sources, saving them unsummarised under ~/research/<topic>/ with line-level pointers per claim, plus an extract page, detailed report and dashboard. Use for 「芋づる式に調べて」「原文で落として」「論文とか先行研究を漁って」「この分野をキャッチアップしたい」/imozuru, literature dives and watch-mode new-arrival checks. Does not summarise while searching and does not stop on confidence, only on evidence or saturation."
 category: "Research"
 include_in_prompt: false
+license: MIT
+origin: https://github.com/MaryCache/imozuru

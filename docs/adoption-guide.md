@@ -181,3 +181,32 @@ muse-brain 導入報告（<agent名>）
 ```
 
 鍵・token・App ID の実値は報告に書かない。
+
+## 付録: fixture で fresh 環境を検証する（初見確認用）
+
+新規VM・初見向けの動作確認手順（`example-agent` のサンプル instance）。
+
+```bash
+# 1) 公開 repo の fresh clone から instance を作る（架空データのみ）
+python3 tools/bootstrap.py --source . --target /tmp/sample-instance --init-git
+
+# 2) provision を plan → apply（新規VMなので --apply。venv 作成と pip install は実実行）
+python3 /tmp/sample-instance/tools/provision_agent.py \
+  --repo /tmp/sample-instance --agent example-agent --apply \
+  --venv /tmp/sample-instance-venv --skip-timer
+
+# 3) 検証（core files も含める）
+python3 /tmp/sample-instance/tools/verify_adoption.py \
+  --repo /tmp/sample-instance --agent example-agent \
+  --env-file ~/.config/muse-brain/agent.env \
+  --hooks-dir ~/hooks/scripts --check-core
+```
+
+- 期待: provision の出力 JSON で `ok: true`、`verify.todo` が空、`steps` に error なし。
+- `remaining` に出るものは自動作成しない（本物の環境では本人・agentが実施）:
+  App 鍵（`~/.config/muse-brain/app-*.pem`）の配置、Muse hooks 登録
+  （`~/hooks/state/registration.<agent>.json` の `register: true` を
+  hooks 機能で適用。未登録は `verify_adoption` 上は「要手動確認」）。
+- decisions 投影 timer は Linux の systemd 環境で `--calendar-repo
+  <AI-activity-calendar の clone>` を付けて実行（`--skip-timer` を外す）。
+  `~/.config/ai-activity-calendar/config.json`（個人設定）は事前に本人が配置。

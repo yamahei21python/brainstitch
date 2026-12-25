@@ -1,4 +1,5 @@
 # muse-brain 本体（tools/）の Python 依存。実コードの import 実測に基づく。
+# 動作環境: Python 3.12 / 3.13（CI の fresh-clone matrix で検証）
 # - yaml: tools/brain_common.py, tools/verify_tools.py
 # - cryptography: tools/github_app.py（GitHub App JWT 署名）
 # - requests: tools/client_core.py（proxy 経由で urllib が大きい応答を

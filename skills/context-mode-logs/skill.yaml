@@ -3,3 +3,4 @@ title: "Context-Mode Logs (token saving)"
 description: "Search large logs and long files without loading them into context: index locally with context-mode (SQLite FTS5) and return only search hits, or run output-heavy shell commands in its sandbox and return a summary. Use for ログ調査, 長文ファイル検索, 出力が大きいコマンド, トークン削減, when a log or file is over ~50KB and only specific lines or facts are needed."
 category: "Token saving"
 include_in_prompt: true
+license: Apache-2.0
