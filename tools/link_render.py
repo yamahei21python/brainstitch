@@ -237,11 +237,13 @@ def render(repo: Path, agent: str = "example-agent") -> dict:
     atomic_write(p, memory.encode())
     outputs[p.name] = len(memory.encode())
 
-    # 手書き要約生成元があれば優先（SYNTHESIS単純truncateは文途中で切れる）
+    # alignment 生成物は全文・fenceなし（生成元とバイト同一）。
+    # truncate+fence だと content-sync 有効化で home 全文が消え、
+    # ingest で fence 付き全文が取り込まれ二重fence化・肥大する。
     summary_src = _read(agent_dir / "alignment/SUMMARY.source.md")
     if not summary_src.strip():
         summary_src = _read(agent_dir / "alignment/SYNTHESIS.md")
-    summary = fence(truncate_bytes(summary_src, 1843)) if summary_src else fence("")
+    summary = summary_src
     p = build / f"SUMMARY.{agent}.md"
     atomic_write(p, summary.encode())
     outputs[p.name] = len(summary.encode())

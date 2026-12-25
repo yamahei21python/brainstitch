@@ -31,6 +31,9 @@ INSTALLATION_ID="${MUSE_BRAIN_INSTALLATION_ID:-}"
 mb_require MUSE_BRAIN_AGENT MUSE_BRAIN_REPO MUSE_BRAIN_PY MUSE_BRAIN_APP_ID MUSE_BRAIN_INSTALLATION_ID
 STATE="$MB_STATE_BASE/muse-brain-curator"
 mkdir -p "$STATE"
+if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then
+  silent "dry run: curator skipped" '{}'; exit 0
+fi
 SLOT=$(( $(date +%s) / 21600 ))
 LAST=$(cat "$STATE/last-slot" 2>/dev/null || echo "")
 PID=$(cat "$STATE/run.pid" 2>/dev/null || echo "")

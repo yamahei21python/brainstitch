@@ -188,8 +188,9 @@ content-sync 方式にする（atomic rename も使わない）。
 
 - 方式と有効化は config/modes.yaml の sync.<agent> に記録。
   example-agent は people/groups=symlink、他=content-sync。
-  USER/TOOLS は同期済みで enabled、AGENTS/MEMORY/alignment は未切替で
-  enabled: false（`--enable <key>` 指定時のみ書込）。
+  全キーを enabled とするのが既定（agents_md/alignment_summary/
+  skills_yaml/memory_index は ingest 先行＋shrink guard 前提。
+  alignment 生成物は全文・fenceなし）。
 - 同期元: build/AGENTS.<agent>.md、build/MEMORY.<agent>.md、
   build/SUMMARY.<agent>.md、agents/<agent>/SOUL.md・IDENTITY.md・TOOLS.md、
   USER は root USER.md 共通版。
@@ -200,7 +201,9 @@ content-sync 方式にする（atomic rename も使わない）。
   固定パス側が変更されていたら（夜間job書込等）上書きで消さず
   ingest 候補として backups/ingest/ へ退避してから同期する。
   初回で内容が違う場合も同様に退避する。状態は muse-sync.json の
-  last_sha で判定する。
+  last_sha で判定する。memory_index / alignment_summary /
+  skills_yaml は生成物が home の50%未満なら shrink guard で書込を
+  止める（痩せた生成物で home を消さないため）。
 
 ## 判断ログ（decisions/）
 
@@ -226,10 +229,19 @@ situation 別に集約してルール化候補 Issue を起票する
 - hook: `tools-dist/hooks/muse-brain-night-sync.sh`
   （id=muse-brain-night-sync、poll 3600秒、日次スロット判定はスクリプト内、
   初回は基準記録のみで遡らない）。
-- modes.yaml の AGENTS/MEMORY enabled 化: シェル書込禁止のため enabled に
-  しても heal 経由では skip-protected になるだけで実同期は起きない。
-  よって enabled: false のまま、night-sync の差分検知→agent 同期が正規経路。
-  enabled 化は runtime がシェル書込を許可した場合のみ意味を持つ。
+- modes.yaml の AGENTS enabled 化: シェル書込禁止のため enabled に
+  しても heal 経由では skip-protected になるだけで、実同期の正規経路は
+  night-sync の差分検知→agent 同期。MEMORY は pull clean 時のみ home
+  MEMORY.md を ingest 先行（全文 archive＋直近取り込み、scoped
+  publish）してから render→core 差分検知する。blocked / pull not
+  clean 時は生成物で home を上書きしない。
+- alignment / skills 継続 publish: home が正の2種は night-sync が
+  pull clean 時のみ home→repo へ ingest（secret scan・shrink guard
+  付き、skills は YAML 検証も）して scoped publish する。alignment は
+  `~/dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md` →
+  `agents/<agent>/alignment/SYNTHESIS.md`、skills は
+  `~/config/skills.yaml` → `agents/<agent>/config/skills.yaml`。
+  blocked / pull not clean 時は needs_agent で wake する。
 - 活動記録漏れ検知: 当日の decisions/ 記録があるのに、instance側で
   定義した活動記録先へ未記録（index で確認できない場合含む）なら
   agent を wake し、成果を1件記録させる。手続きだけの日は記録不要のため、
@@ -291,6 +303,31 @@ VM再構築等で hook の poll が止まっても気づけるよう、heartbeat
 - wake された agent は hooks.list で停止 hook の状態を確認し、
   再登録・enable して結果を報告する。
 - 限界: heartbeat 自身が止まった場合は検知できない。
+
+## 乖離検知（drift-check）
+
+clone と home 配置が正本から乖離したまま放置されないよう、heal
+hook（poll 300秒）内で定期照合する（2026-12-25）。検知のみで修復はしない。
+
+- 実体: `tools/drift_check.py`（決定論）＋配布ラッパー
+  `tools-dist/hooks/muse-brain-drift-check.sh`。単独 hook ではなく
+  heal から script-sync の後に呼ばれる。結果は
+  `~/hooks/state/muse-brain-heal/drift-check.json`、状態
+  （signature・最終 fetch・最終 wake）は
+  `~/hooks/state/drift-check/drift-state.json`。
+- 照合: HEAD vs origin/main（ahead/behind 件数、branch 併記）、
+  作業ツリー dirty 件数、symlink 3点（people/groups INDEX・
+  `~/workspace/custom-skills`。heal 修復後の残存乖離）、home
+  `MEMORY.md` vs `build/MEMORY.<agent>.md` 一致。配布スクリプト
+  hash は script-sync が担当し重複検査しない。
+- fetch は認証情報を扱わない素の `git fetch -q origin main`
+  （repo_sync と同型。night-sync の App token 経路は使わない）を
+  既定 3600 秒にスロットル。fetch 失敗・origin/main 不在・agent
+  不明は unknown として無音（乖離扱いしない）。
+- 乖離時のみ wake。同一 signature（乖離種別の集合。件数・hash の
+  変化では変わらない）の再通知は抑止し、6時間（heartbeat と同値）
+  経過で再通知する。作業中の一時的な dirty/ahead は wake された
+  agent が payload で判断する。
 
 ## hook定義の単一正本（config/hooks.yaml）
 

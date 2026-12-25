@@ -37,7 +37,7 @@ hook だけを poll・wake_prompt そのままで登録する。
 <!-- BEGIN GENERATED: hooks登録表 (config/hooks.yaml / tools/hooks_config.py) -->
 | id | 実行 | poll | slot（実行時刻帯） | script | wake時プロンプト要旨 |
 |---|---|---|---|---|---|
-| muse-brain-heal | local | 300秒 | poll間隔 | muse-brain-heal.sh | heal.log末尾とpeople/groups symlink状態を確認し原因・対処を報告 |
+| muse-brain-heal | local | 300秒 | poll間隔 | muse-brain-heal.sh | heal.log末尾とsymlink状態、script-sync/drift-checkの乖離payloadを確認し原因・対処を報告 |
 | muse-brain-curator | central（登録しない） | 900秒 | 中央cron 17 */6 * * * UTC | muse-brain-curator.sh | curator.log末尾を確認し原因・対処を報告。鍵・tokenを出さない |
 | muse-brain-phase05-snapshot | local | 3600秒 | poll間隔 | muse-brain-phase05-snapshot.sh | snapshot失敗の原因を報告 |
 | muse-brain-night-sync | local | 3600秒 | 毎日03:00-06:00 Asia/Tokyo（失敗時同日再試行最大3回） | muse-brain-night-sync.sh | コアファイル差分をwriteツールで同期し報告 |
@@ -68,3 +68,31 @@ issue-watch は対象 Issue を `MUSE_BRAIN_WATCH_ISSUES`（既定 `10`）で指
 heartbeat は各 hook の最終実行（~/hooks/logs/<id>.jsonl の finished_at_ms）を
 記録し、poll×3+600秒を超えて止まっていたら wake する（再通知は6時間に1回）。
 heartbeat 自身の停止は検知できないため、他 hook と合わせて登録する。
+
+## 配布スクリプト同期（script-sync）
+
+`muse-brain-script-sync.sh`（本体 `tools/script_sync.py`）は単独 hook では
+なく heal（300秒）から呼ばれる。正本 `tools-dist/hooks/` と配置先
+`~/hooks/scripts/` を sha256 照合し、差分は旧版を
+`~/hooks/state/script-sync/backup/<timestamp>/` へ退避して原子配置する
+（自己置換は次回 poll から効く）。あわせて `config/hooks.yaml` と
+`registration.template.json` の整合（id・poll・register 既定・script 実在）
+を検査する。差分配置・登録乖離・正本異常の時だけ wake し、差分なしは無言。
+正本異常（不在・対象0件・空ファイル）時は配置物を触らない。導入時は
+初回だけ本スクリプトと更新版 heal を手で配置し、以降は自動追随する。
+
+## 乖離検知（drift-check）
+
+`muse-brain-drift-check.sh`（本体 `tools/drift_check.py`）も単独 hook
+ではなく heal（300秒）から呼ばれる。HEAD vs origin/main
+（ahead/behind）、作業ツリー dirty 件数、symlink 3点
+（`~/memory/people/INDEX.md`・`~/memory/groups/INDEX.md`・
+`~/workspace/custom-skills`）、home `MEMORY.md` vs
+`build/MEMORY.<agent>.md` を照合し、乖離時のみ wake する
+（配布スクリプト hash は script-sync の担当で重複検査しない）。
+fetch は認証情報を扱わない素の `git fetch origin main` を既定
+3600秒にスロットルし、失敗・ref 不在・agent 不明は unknown として
+無音。同一 signature（乖離種別の集合）の再通知は抑止し、6時間
+経過で再通知する。状態は `~/hooks/state/drift-check/`。
+導入時は初回だけ本スクリプトと更新版 heal を手で配置し、以降は
+script-sync が自動追随させる。

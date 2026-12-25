@@ -36,13 +36,20 @@ hooks:
     script: muse-brain-heal.sh
     slot:
       kind: poll
-    wake_summary: heal.log末尾とpeople/groups symlink状態を確認し原因・対処を報告
+    wake_summary: heal.log末尾とsymlink状態、script-sync/drift-checkの乖離payloadを確認し原因・対処を報告
     wake_prompt: |-
-      muse-brain heal が失敗した（{agent}）。wake payload の log
-      （heal.log）末尾と people/groups の symlink 状態を確認し、原因と
-      対処を本人へ報告すること。鍵・token の値は出さない。
+      muse-brain heal が失敗したか、同期乖離を検知した（{agent}）。
+      wake payload の log（heal.log）末尾、script_sync（配布スクリプト
+      差分・登録乖離）、drift（HEAD vs origin/main・dirty・symlink3点・
+      home MEMORY vs build 生成物の乖離）を確認し、原因と対処を本人へ
+      報告すること。作業中の一時的な dirty/ahead 等で問題がなければ
+      その旨だけ報告する。鍵・token の値は出さない。
       報告形式: 完了 / 未完了 / 理由。
-    report_condition: 失敗時のみ wake・報告。成功時は無言（報告しない）。
+    report_condition: >-
+      heal 本体の失敗時・乖離検知時のみ wake・報告（同一乖離の再通知は
+      抑止）。成功時は無言。agent 固有の local-heal.sh（あれば5分周期で
+      再設置試行）の失敗はここでは報告せず、各 watch の30分ルール集約に
+      任せる。
     monitored_by_heartbeat: true
   - id: muse-brain-curator
     # #48 フェーズ0: 中央実行へ移行。.github/workflows/curator.yml が
@@ -103,9 +110,20 @@ hooks:
         render 生成物）から write ツールで同期し、同期したキーを報告する。
         シェル書込は禁止のため使わない。ログ系（decisions/、日次ログ）は
         同期対象外。
+      - memory_index 差分の場合: 先に result.memory を確認する。
+        action が ok / published（home MEMORY.md の ingest 先行済み）の
+        ときだけ生成物で home を同期する。blocked /
+        skip-pull-not-clean / skip-dirty-worktree /
+        do_not_overwrite_home=true の場合は生成物で home MEMORY.md を
+        上書き禁止（新規記憶が消える）。原因を報告し、手動 ingest の
+        要否を判断する。
       - result.calendar.missing_suspected が true の場合: 当日の成果が
         あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は
         記録不要。成果の有無を判断して報告に含める）。
+      - result.memory.action が blocked / skip-pull-not-clean /
+        skip-dirty-worktree の場合: memory ingest 先行が止まっている。
+        secret・shrink guard の場合は内容を出さずに原因を報告し、
+        生成物で home MEMORY.md を上書きしない。
       - result.alignment.action が blocked / skip-pull-not-clean の場合:
         alignment 継続 publish が止まっている。secret・shrink guard の
         場合は内容を出さずに原因を報告し、自動で publish しない。
@@ -146,14 +164,19 @@ hooks:
       kind: poll
     wake_summary: 停止hookをhooks.listで確認し再登録・enableして報告
     wake_prompt: |-
-      muse-brain heartbeat が hook の poll 停止を検知した（{agent}）。
-      wake payload の result と hooks.list で停止 hook の状態を確認し、
+      muse-brain heartbeat が hook の poll 停止（30分以上継続）または
+      報告済み停止からの復旧を検知した（{agent}）。
+      wake payload の result（alerts / recovered）と hooks.list で
+      停止 hook の状態を確認し、recovered のみなら復旧を1回報告して
+      終わり、alerts がある場合のみ次へ進むこと。
       config/hooks.yaml 正本（poll・wake_prompt）と
       tools-dist/hooks/ のスクリプト本文どおりに再登録・enable して、
       結果を本人へ報告すること。central 実行の curator は再登録しない。
       鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。
     report_condition: >-
-      停止検知時のみ wake・報告（同一 hook の再通知は6時間に1回）。
+      30分ルール集約（tools/outage_gate.py）: 最終実行から30分未満の
+      停止は無音、30分以上継続で1回だけ wake・報告、継続中の再報告は
+      6時間に1回、復旧報告は報告済みの場合のみ1回。
       全 hook 正常時は無言（報告しない）。
     # heartbeat 自身の停止は検知できない（docs/operations.md の限界明記）。
     monitored_by_heartbeat: false

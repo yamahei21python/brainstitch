@@ -29,6 +29,7 @@ ARCHIVE_PATHS = {
     "people": "agents/{agent}/memory/people/INDEX.full.md",
     "groups": "agents/{agent}/memory/groups/INDEX.full.md",
     "alignment": "agents/{agent}/alignment/SYNTHESIS.md",
+    "skills": "agents/{agent}/config/skills.yaml",
 }
 
 
@@ -96,7 +97,7 @@ def people_hot(full_text: str, cap: int = 16384) -> str:
 
 def ingest(repo: Path, agent: str, kind: str, content: bytes,
            dry_run: bool = False) -> dict:
-    """job 出力1件を取り込む。kind: memory|people|groups|alignment。
+    """job 出力1件を取り込む。kind: memory|people|groups|alignment|skills。
 
     secret ヒット時は archive 化を中止して例外（呼び出し側が quarantine/通知）。
     戻り値に tracked 出力の canonical hash を含める（冪等性確認用）。
@@ -171,8 +172,20 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
             fence(people_hot(text, cap)).encode()
     elif kind == "alignment":
         outputs[f"agents/{agent}/alignment/SYNTHESIS.md"] = text.encode()
-        outputs[f"build/SUMMARY.{agent}.md"] = \
-            fence(truncate_bytes(text, 16384)).encode()
+        # 生成物は全文・fenceなし（link_render と同一仕様）
+        outputs[f"build/SUMMARY.{agent}.md"] = text.encode()
+    elif kind == "skills":
+        # writer は muse-body（runtime が home を書く）。repo は
+        # スナップショット追随のみで、壊れた YAML は取り込まない。
+        import yaml
+        try:
+            data = yaml.safe_load(text)
+        except Exception as e:
+            raise ValueError(f"skills.yaml parse failed: {e}") from e
+        if not isinstance(data, dict) or not isinstance(
+                data.get("entries"), dict) or not data["entries"]:
+            raise ValueError("skills.yaml: entries が無い/空のため取り込まない")
+        outputs[f"agents/{agent}/config/skills.yaml"] = text.encode()
     else:
         raise ValueError(f"unknown kind: {kind}")
     changed = []
@@ -194,7 +207,7 @@ def main(argv=None) -> int:
     ap.add_argument("--repo", default=".")
     ap.add_argument("--agent", default="example-agent")
     ap.add_argument("--kind", required=True,
-                    choices=["memory", "people", "groups", "alignment"])
+                    choices=["memory", "people", "groups", "alignment", "skills"])
     ap.add_argument("--input", required=True, help="job 出力ファイル")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)

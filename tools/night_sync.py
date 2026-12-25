@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
 """night-sync: 夜間1回の自動同期（決定論、LLMなし）。
 
-repo pull（App token、ff-only）→ render → heal（symlink修復）→
-content-sync 差分検知。コアファイル（AGENTS/MEMORY/USER/TOOLS/SOUL/
-IDENTITY）はシェル書込が runtime 禁止のため、ここでは書かず差分を
-JSON で返し、hook が agent を wake して write ツールで同期させる。
+repo pull（App token、ff-only）→ memory ingest 先行 → render →
+heal（symlink修復）→ content-sync 差分検知。コアファイル
+（AGENTS/MEMORY/USER/TOOLS/SOUL/IDENTITY）はシェル書込が runtime
+禁止のため、ここでは書かず差分を JSON で返し、hook が agent を
+wake して write ツールで同期させる。
 ログ系（decisions/、日次ログ）は同期対象外（追記のみ、正本は各agent）。
+memory ingest 先行（2026-12-25 本人選択で memory_index 全agent
+enabled 化）: pull clean（ff 成功・HEAD=remote main）の回だけ home
+MEMORY.md を postprocess.ingest(kind=memory) で先に取り込み（全文
+archive＋直近 recent）、変更があれば scoped publish してから
+render→core 差分検知する。単純上書きで runtime が home へ書いた
+新規記憶を消さないため。blocked（secret・shrink guard）・pull not
+clean・対象パスの作業ツリー汚れの回は ingest せず needs_agent とし、
+生成物で home を上書きしない（result.memory.do_not_overwrite_home）。
 alignment 継続 publish: 夜間job生成の
 ~/dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md を secret scan・
 shrink guard 付きで agents/<agent>/alignment/SYNTHESIS.md へ ingest し、
 pull が ff 成功（HEAD=remote main）した回だけ sync_daemon の scoped
 publish（only_paths）で commit・sync PR 化する。内容は各自別で共通化
 しない（共通化するのは配管のみ）。SUMMARY 注入（alignment_summary
-enabled 化）は注入経路の実証が先のため対象外。
+enabled 化）は注入経路の実証が先のため対象外（生成物は truncate
+要約で home 全文を消すため、link_sync の shrink guard でも止める）。
+skills 継続 publish: runtime（muse-body）が書く home
+~/config/skills.yaml を secret scan・shrink guard・YAML 検証付きで
+agents/<agent>/config/skills.yaml へ ingest し、pull clean の回だけ
+scoped publish する。repo→home の content-sync（skills_yaml
+enabled 化）は runtime 更新の巻き戻しになるためしない。
 
 スロット判定（#51）: 固定時刻帯は config/hooks.yaml の
 muse-brain-night-sync slot（daily_fixed）が正本。window_start 以降の
@@ -43,15 +58,13 @@ from github_app import GitHubApp  # noqa: E402
 import link as link_mod  # noqa: E402
 
 CORE_KEYS = ["agents_md", "memory_index", "user_md", "tools_md",
-             "soul_md", "identity_md"]
+             "soul_md", "identity_md", "alignment_summary"]
 DIFF_ACTIONS = {"would-sync", "would-evacuate+sync", "skip-protected",
                 "skip-shrink-guard"}
-# memory_index は modes.yaml で enabled: false（自動 content-sync は
-# ingest 前の home 上書きで新規記憶を消しうるため有効化しない）。
-# 差分は core_diffs_no_wake に報告のみし、wake 条件には入れない
-# （恒常差分で毎晩起床するのを防ぐ。同期は agent の手動
-# ingest→render→write 経路）。
-WAKE_EXCLUDED_KEYS = {"memory_index"}
+# memory_index は 2026-12-25 本人選択で modes.yaml enabled: true
+# （全agent）。ingest 先行（memory_ingest_publish）で home の新規記憶を
+# 取り込んでから差分検知するため、wake 除外はしない。
+WAKE_EXCLUDED_KEYS: set[str] = set()
 
 
 def wake_diffs(rows: list[dict]) -> tuple[list[str], list[str]]:
@@ -99,47 +112,164 @@ def pull_ff(repo: Path, agent: str) -> dict:
 
 
 ALIGNMENT_SOURCE_REL = "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md"
+SKILLS_SOURCE_REL = "config/skills.yaml"
 
 
-def alignment_publish(repo: Path, home: Path, agent: str,
-                      pull_action: str, publish_fn=None) -> dict:
-    """夜間生成 alignment SYNTHESIS を repo へ継続 publish する。
+def _home_publish(repo: Path, home: Path, agent: str, pull_action: str,
+                  source_rel: str, dest_rel: str, kind: str,
+                  publish_fn=None) -> dict:
+    """home が正（job/runtime 書込）のファイルを repo へ継続 publish する。
 
     - 差分なし / 生成元なしは無言（action ok / skip-no-source）。
     - pull が ff 成功していない回（分岐・fetch失敗・Appなし）は
       ローカル commit を PR に巻き込む恐れがあるため ingest もしない。
-    - secret ヒット・shrink guard は ingest 側で止め、needs_agent で
-      wake して本人/agent に確認させる（自動では出さない）。
+    - secret ヒット・shrink guard・検証失敗は ingest 側で止め、
+      needs_agent で wake して本人/agent に確認させる。
     """
-    rel = f"agents/{agent}/alignment/SYNTHESIS.md"
-    src = home / ALIGNMENT_SOURCE_REL
+    src = home / source_rel
     if not src.is_file():
-        return {"action": "skip-no-source", "path": rel}
-    dest = repo / rel
+        return {"action": "skip-no-source", "path": dest_rel}
+    dest = repo / dest_rel
     data = src.read_bytes()
     if dest.is_file() and dest.read_bytes() == data:
-        return {"action": "ok", "path": rel}
+        return {"action": "ok", "path": dest_rel}
     if pull_action not in {"pulled", "up-to-date"}:
-        return {"action": "skip-pull-not-clean", "path": rel,
+        return {"action": "skip-pull-not-clean", "path": dest_rel,
                 "pull_action": pull_action, "needs_agent": True}
     import postprocess
     try:
-        ingested = postprocess.ingest(repo, agent, "alignment", data)
+        ingested = postprocess.ingest(repo, agent, kind, data)
     except ValueError as e:
-        return {"action": "blocked", "path": rel, "error": str(e),
+        return {"action": "blocked", "path": dest_rel, "error": str(e),
                 "needs_agent": True}
     if ingested.get("blocked"):
-        return {"action": "blocked", "path": rel,
+        return {"action": "blocked", "path": dest_rel,
                 "blocked": ingested["blocked"],
                 "warning": ingested.get("warning"), "needs_agent": True}
-    if rel not in (ingested.get("changed") or []):
-        return {"action": "ok", "path": rel}
+    if dest_rel not in (ingested.get("changed") or []):
+        return {"action": "ok", "path": dest_rel}
     if publish_fn is None:
         from sync_daemon import run_cycle
         publish_fn = lambda: run_cycle(repo, agent, now=True,
-                                       only_paths=[rel])  # noqa: E731
+                                       only_paths=[dest_rel])  # noqa: E731
     published = publish_fn()
-    return {"action": "published", "path": rel, "publish": published,
+    return {"action": "published", "path": dest_rel, "publish": published,
+            "needs_agent": published.get("action") not in
+            {"cycle-done", "skip-locked"}}
+
+
+def alignment_publish(repo: Path, home: Path, agent: str,
+                      pull_action: str, publish_fn=None) -> dict:
+    """夜間生成 alignment SYNTHESIS を repo へ継続 publish する。"""
+    return _home_publish(
+        repo, home, agent, pull_action, ALIGNMENT_SOURCE_REL,
+        f"agents/{agent}/alignment/SYNTHESIS.md", "alignment", publish_fn)
+
+
+def skills_publish(repo: Path, home: Path, agent: str,
+                   pull_action: str, publish_fn=None) -> dict:
+    """runtime 書込の home config/skills.yaml を repo へ継続 publish する。
+
+    home→repo の追随を自動化する（2026-12-25 #129）。repo→home は
+    #122 で全agent enabled 化済みだが shrink guard 前提で、ingest 先行
+    により runtime 更新を巻き戻さない。
+    """
+    return _home_publish(
+        repo, home, agent, pull_action, SKILLS_SOURCE_REL,
+        f"agents/{agent}/config/skills.yaml", "skills", publish_fn)
+
+
+def memory_candidate_paths(agent: str) -> list[str]:
+    """memory ingest が触りうる tracked パス（archive/index/recent/build）。"""
+    return [f"agents/{agent}/memory/archive/MEMORY.full.md",
+            f"agents/{agent}/memory/sources/index.md",
+            f"agents/{agent}/memory/sources/recent.md",
+            f"build/MEMORY.{agent}.md"]
+
+
+def _dirty_paths(repo: Path, paths: list[str]) -> list[str] | None:
+    """対象パスの作業ツリー汚れ。git で判定できない場合は None。"""
+    r = git_run(repo, "status", "--porcelain", "--untracked-files=all",
+                "--", *paths)
+    if r.returncode != 0:
+        return None
+    dirty = []
+    for line in r.stdout.splitlines():
+        if len(line) > 3:
+            dirty.append(line[3:].strip().strip('"'))
+    return dirty
+
+
+def memory_ingest_publish(repo: Path, home: Path, agent: str,
+                          pull_action: str, publish_fn=None) -> dict:
+    """home MEMORY.md を生成物上書きより先に ingest して publish する。
+
+    - home が生成物（build）と一致すれば ingest 不要（action ok）。
+    - pull が ff 成功していない回は ingest しない（alignment と同じ。
+      ローカル commit / 分岐を PR に巻き込まない）。
+    - 対象パスに既存の未コミット変更がある回も ingest しない
+      （他 worker の作業を上書き・巻き込みしない）。
+    - secret・shrink guard は ingest 側で止め、needs_agent で wake。
+    - 上記いずれも do_not_overwrite_home=True を残し、生成物で home を
+      上書きさせない（新規記憶の消失防止）。
+    - 変更があれば alignment_publish 同様 scoped publish
+      （only_paths=変更 tracked paths。build は classify 対象外だが
+      変更一覧として含める）。
+    """
+    base = {"path": "MEMORY.md", "do_not_overwrite_home": False}
+    src = home / "MEMORY.md"
+    if not src.is_file():
+        return {**base, "action": "skip-no-source", "needs_agent": True,
+                "do_not_overwrite_home": True,
+                "detail": "home MEMORY.md なし。生成物で上書きしない"}
+    data = src.read_bytes()
+    build = repo / f"build/MEMORY.{agent}.md"
+    if build.is_file() and build.read_bytes() == data:
+        return {**base, "action": "ok", "needs_agent": False}
+    if pull_action not in {"pulled", "up-to-date"}:
+        return {**base, "action": "skip-pull-not-clean",
+                "pull_action": pull_action, "needs_agent": True,
+                "do_not_overwrite_home": True,
+                "detail": "pull not clean のため ingest せず、"
+                          "生成物で home を上書きしない"}
+    candidates = memory_candidate_paths(agent)
+    dirty = _dirty_paths(repo, candidates)
+    if dirty:
+        return {**base, "action": "skip-dirty-worktree",
+                "dirty_paths": dirty, "needs_agent": True,
+                "do_not_overwrite_home": True,
+                "detail": "対象パスに未コミット変更あり。ingest せず、"
+                          "生成物で home を上書きしない"}
+    import postprocess
+    try:
+        ingested = postprocess.ingest(repo, agent, "memory", data)
+    except ValueError as e:
+        return {**base, "action": "blocked", "error": str(e),
+                "needs_agent": True, "do_not_overwrite_home": True,
+                "detail": "ingest blocked。生成物で home を上書きしない"}
+    if ingested.get("blocked"):
+        return {**base, "action": "blocked",
+                "blocked": ingested["blocked"],
+                "warning": ingested.get("warning"),
+                "needs_agent": True, "do_not_overwrite_home": True,
+                "detail": "ingest blocked。生成物で home を上書きしない"}
+    changed = list(ingested.get("changed") or [])
+    dirty_after = _dirty_paths(repo, candidates)
+    if dirty_after is not None:
+        changed = [p for p in candidates if p in dirty_after]
+    preserved = ingested.get("preserved") or []
+    if not any(not p.startswith("build/") for p in changed):
+        # 変更なし、または render による build 更新のみ（build は
+        # sync_daemon classify 対象外。curator 等の別経路で同期）。
+        return {**base, "action": "ok", "changed": changed,
+                "preserved": preserved, "needs_agent": False}
+    if publish_fn is None:
+        from sync_daemon import run_cycle
+        publish_fn = lambda paths: run_cycle(  # noqa: E731
+            repo, agent, now=True, only_paths=paths)
+    published = publish_fn(changed)
+    return {**base, "action": "published", "changed": changed,
+            "preserved": preserved, "publish": published,
             "needs_agent": published.get("action") not in
             {"cycle-done", "skip-locked"}}
 
@@ -179,6 +309,18 @@ def night_sync(repo: Path, home: Path, agent: str,
     """1回分の同期処理（スロット判定なし）。差分検知まで行う。"""
     result: dict = {"agent": agent}
     result["pull"] = pull_ff(repo, agent) if do_pull else {"action": "skipped"}
+    # ingest → render → core diff 検知の順序（home 新規記憶を先に取り込む）
+    result["memory"] = memory_ingest_publish(
+        repo, home, agent, result["pull"]["action"])
+    # alignment も ingest 先行: render/heal より前に home 全文を取り込む。
+    # 後回しだと古い生成物で新しい home を巻き戻す経路が残る。
+    result["alignment"] = alignment_publish(
+        repo, home, agent, result["pull"]["action"])
+    # skills も ingest 先行（home→repo 継続 publish、#129）。
+    # render/heal/core 差分検知より前に取り込み、古い repo 側で
+    # runtime 書込の home を巻き戻す経路を残さない。
+    result["skills"] = skills_publish(
+        repo, home, agent, result["pull"]["action"])
     link_mod.render(repo, agent)
     result["heal"] = link_mod.heal(repo, home, agent)
     # コアファイルは enabled 状態によらず差分だけ検知（書込は agent）
@@ -187,11 +329,11 @@ def night_sync(repo: Path, home: Path, agent: str,
     result["core"] = rows
     result["core_diffs"], result["core_diffs_no_wake"] = wake_diffs(rows)
     result["calendar"] = calendar_status(repo, home, agent, today=today)
-    result["alignment"] = alignment_publish(
-        repo, home, agent, result["pull"]["action"])
     result["needs_agent"] = bool(result["core_diffs"]) or \
         result["calendar"]["missing_suspected"] or \
+        bool(result["memory"].get("needs_agent")) or \
         bool(result["alignment"].get("needs_agent")) or \
+        bool(result["skills"].get("needs_agent")) or \
         result["pull"]["action"] in {"fetch-failed", "not-ff", "ahead"}
     return result
 
