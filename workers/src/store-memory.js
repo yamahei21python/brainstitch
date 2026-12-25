@@ -71,7 +71,12 @@ export function createMemoryStore({ agents = {}, desired = {}, desiredBlobs = {}
       if (value && typeof value === "object" && typeof value.$blob === "string") {
         const blob = blobs.get(value.$blob);
         if (!blob) return null;
-        return typeof blob === "string" ? JSON.parse(blob) : blob;
+        if (typeof blob !== "string") return blob;
+        try {
+          return JSON.parse(blob);
+        } catch {
+          return null;
+        }
       }
       return value ?? null;
     },

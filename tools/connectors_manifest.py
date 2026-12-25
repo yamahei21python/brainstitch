@@ -19,6 +19,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).parent))
+from brain_common import atomic_write  # noqa: E402
+
 MANIFEST_REL = "connectors/manifest.yaml"
 DOC_ROOT = "connectors"
 HELPER_ROOT = "tools-dist/connectors"
@@ -126,7 +129,7 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 1
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    atomic_write(target, text.encode("utf-8"))
     summary = build_manifest(repo)["summary"]
     print(f"connectors manifest: wrote {MANIFEST_REL} "
           f"total={summary['total']} both={summary['both']} "
