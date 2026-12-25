@@ -36,18 +36,29 @@ hooks:
     script: muse-brain-heal.sh
     slot:
       kind: poll
-    wake_summary: heal.log末尾とsymlink状態、script-sync/drift-checkの乖離payloadを確認し原因・対処を報告
+    wake_summary: heal.log末尾とsymlink状態、auto-pull/script-sync/drift-checkの乖離payloadを確認し原因・対処を報告
     wake_prompt: |-
       muse-brain heal が失敗したか、同期乖離を検知した（{agent}）。
-      wake payload の log（heal.log）末尾、script_sync（配布スクリプト
-      差分・登録乖離）、drift（HEAD vs origin/main・dirty・symlink3点・
-      home MEMORY vs build 生成物の乖離）を確認し、原因と対処を本人へ
-      報告すること。作業中の一時的な dirty/ahead 等で問題がなければ
-      その旨だけ報告する。鍵・token の値は出さない。
-      報告形式: 完了 / 未完了 / 理由。
+      wake payload の log（heal.log）末尾、auto_pull（変更検知の自動
+      pull 結果）、script_sync（配布スクリプト差分・登録乖離）、drift
+      （HEAD vs origin/main・dirty・symlink3点・home MEMORY vs build
+      生成物の乖離）を確認し、原因と対処を本人へ報告すること。
+      - auto_pull.action が pulled で core_diffs がある場合: 対象コア
+        ファイルを正本（repo の render 生成物）から write ツールで同期
+        し、同期したキーを報告する（night-sync と同じ経路。シェル書込
+        禁止。memory_index は night-sync の wake_prompt と同じく
+        ingest 先行が済んでいない可能性があるため、生成物で home
+        MEMORY.md を上書きする前に home 側の新規記憶が無いか確認し、
+        あれば上書きせず報告する）。
+      - auto_pull.action が skip-dirty / skip-diverged / skip-not-ff /
+        skip-not-main の場合: 上書き・破棄せず、原因と手動確認の要否
+        を報告する。作業中の一時的な dirty/ahead 等で問題がなければ
+        その旨だけ報告する。
+      鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。
     report_condition: >-
-      heal 本体の失敗時・乖離検知時のみ wake・報告（同一乖離の再通知は
-      抑止）。成功時は無言。agent 固有の local-heal.sh（あれば5分周期で
+      heal 本体の失敗時・乖離検知時・自動pull後のコア差分検知時のみ
+      wake・報告（同一乖離の再通知は抑止）。成功時は無言。agent 固有の
+      local-heal.sh（あれば5分周期で
       再設置試行）の失敗はここでは報告せず、各 watch の30分ルール集約に
       任せる。
     monitored_by_heartbeat: true

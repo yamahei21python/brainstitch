@@ -27,6 +27,25 @@ mkdir -p "$STATE"
 if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then
   silent "dry run: heal skipped" '{}'; exit 0
 fi
+# 変更検知で自動 pull（2026-12-25 本人指示）: heal の poll=300秒に
+# 相乗りし、fetch は auto_pull.py 側で3600秒スロットル（失敗時900秒）。
+# clean かつ ff-only 可能な時だけ pull→render し、後続の script-sync /
+# drift-check が新 HEAD で照合する。dirty・分岐時は pull せず wake
+# （同一 signature の再通知は auto_pull.py 側で6時間抑止）。fetch 失敗
+# は unknown で無音。auto_pull.py が無い旧 clone では何もしない。
+_pull_json="$STATE/auto-pull.json"
+if [ -f "$REPO/tools/auto_pull.py" ]; then
+  "$PY" "$REPO/tools/auto_pull.py" --repo "$REPO" --agent "$AGENT" \
+    --home "$HOME" --state "$MB_STATE_BASE/auto-pull" \
+    > "$_pull_json" 2>> "$STATE/heal.log" \
+    || echo '{"needs_agent": false, "action": "unknown", "reason": "auto-pull-error"}' > "$_pull_json"
+else
+  echo '{"needs_agent": false, "action": "unknown", "reason": "auto_pull.py が無い"}' > "$_pull_json"
+fi
+_pull_wake=""
+if grep -q '"needs_agent": true' "$_pull_json"; then
+  _pull_wake="$(cat "$_pull_json")"
+fi
 # heal は冪等。置換が無ければ何もしない。失敗時だけ wake。
 # content-sync対象のコアファイル書込は runtime 禁止のため skip-protected になる
 # （link.py が捕捉し全体は落とさない）。同期は agent の write ツールで行う。
@@ -94,10 +113,10 @@ if grep -q '"needs_agent": true' "$_drift_json"; then
   _drift_wake="$(cat "$_drift_json")"
 fi
 if [ "$_heal_ok" = "0" ]; then
-  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\", \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
-elif [ -n "$_sync_wake" ] || [ -n "$_drift_wake" ]; then
-  wake "muse-brain 同期乖離（script-sync/drift-check）" \
-    "{\"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
+  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\", \"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
+elif [ -n "$_pull_wake" ] || [ -n "$_sync_wake" ] || [ -n "$_drift_wake" ]; then
+  wake "muse-brain 同期乖離（auto-pull/script-sync/drift-check）" \
+    "{\"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
 else
   silent "heal ok" '{}'
 fi

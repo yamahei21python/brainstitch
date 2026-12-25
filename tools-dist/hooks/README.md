@@ -37,7 +37,7 @@ hook だけを poll・wake_prompt そのままで登録する。
 <!-- BEGIN GENERATED: hooks登録表 (config/hooks.yaml / tools/hooks_config.py) -->
 | id | 実行 | poll | slot（実行時刻帯） | script | wake時プロンプト要旨 |
 |---|---|---|---|---|---|
-| muse-brain-heal | local | 300秒 | poll間隔 | muse-brain-heal.sh | heal.log末尾とsymlink状態、script-sync/drift-checkの乖離payloadを確認し原因・対処を報告 |
+| muse-brain-heal | local | 300秒 | poll間隔 | muse-brain-heal.sh | heal.log末尾とsymlink状態、auto-pull/script-sync/drift-checkの乖離payloadを確認し原因・対処を報告 |
 | muse-brain-curator | central（登録しない） | 900秒 | 中央cron 17 */6 * * * UTC | muse-brain-curator.sh | curator.log末尾を確認し原因・対処を報告。鍵・tokenを出さない |
 | muse-brain-phase05-snapshot | local | 3600秒 | poll間隔 | muse-brain-phase05-snapshot.sh | snapshot失敗の原因を報告 |
 | muse-brain-night-sync | local | 3600秒 | 毎日03:00-06:00 Asia/Tokyo（失敗時同日再試行最大3回） | muse-brain-night-sync.sh | コアファイル差分をwriteツールで同期し報告 |

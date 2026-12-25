@@ -320,10 +320,38 @@ hook（poll 300秒）内で定期照合する（2026-12-25）。検知のみで�
   `~/workspace/custom-skills`。heal 修復後の残存乖離）、home
   `MEMORY.md` vs `build/MEMORY.<agent>.md` 一致。配布スクリプト
   hash は script-sync が担当し重複検査しない。
-- fetch は認証情報を扱わない素の `git fetch -q origin main`
-  （repo_sync と同型。night-sync の App token 経路は使わない）を
-  既定 3600 秒にスロットル。fetch 失敗・origin/main 不在・agent
-  不明は unknown として無音（乖離扱いしない）。
+- fetch は認証情報を扱わない素の `git fetch -q origin main` を
+  既定 3600 秒にスロットル。private repo では認証なし fetch が
+  失敗するが、その場合は auto-pull（App token）が更新した
+  origin/main ref で照合する。origin/main 不在・agent 不明は
+  unknown として無音（乖離扱いしない）。
+
+## 変更検知で自動 pull（auto-pull）
+
+origin/main の変更を検知して自動で取り込む（2026-12-25 本人指示）。
+新規 hook は増やさず heal hook（poll 300秒）に相乗りする。
+
+- 実体: `tools/auto_pull.py`。heal.sh が heal / script-sync /
+  drift-check より先に呼ぶ。結果は
+  `~/hooks/state/muse-brain-heal/auto-pull.json`、状態は
+  `~/hooks/state/auto-pull/auto-pull-state.json`。
+- fetch は App token（token は URL・argv に載せず
+  `brain_git.git_auth_env` の環境変数経由）で既定 3600 秒に
+  スロットル（1時間ごとの origin/main 確認。失敗時は 900 秒で
+  再試行）。判定は毎 poll ローカル ref のみで行うため、dirty が
+  解消すれば次の poll（最大 300 秒）で pull できる。
+- pull 条件: main ブランチ・tracked 未コミット変更なし・
+  ローカル ahead 0（ff-only 可能）。untracked は incoming 差分と
+  衝突する場合のみ止める。上書き・未コミット破棄・rebase・
+  reset はしない。dirty / 分岐 / 非 main では pull せず wake
+  （同一 signature の再通知は 6 時間抑止）。
+- fetch 失敗・App なしは unknown として無音（乖離と誤判定
+  しない。古い ref でも pull しない）。
+- pull 後は render し、コアファイル差分があれば wake して
+  agent が write ツールで同期する（night-sync と同じ経路）。
+  配布スクリプトは後続の script-sync が配置し直す。night-sync
+  の日次 pull（03:00-06:00）も同じ安全条件で残る（memory
+  ingest 先行等の夜間処理は night-sync 担当）。
 - 乖離時のみ wake。同一 signature（乖離種別の集合。件数・hash の
   変化では変わらない）の再通知は抑止し、6時間（heartbeat と同値）
   経過で再通知する。作業中の一時的な dirty/ahead は wake された
@@ -343,3 +371,4 @@ heartbeat の poll表（`tools/heartbeat.py` の GENERATED 区間）と
   heartbeat 表と README が 300秒のまま残った乖離が契機（Issue #10）。
 - wake プロンプト本文の正本化（登録 JSON 雛形の生成）は次段。現状は
   要旨のみ正本化し、本文は各 agent 登録時に要旨から組み立てる。
+
