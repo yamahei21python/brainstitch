@@ -3,3 +3,4 @@ title: "opencode Delegation (User's Mac)"
 description: "Delegate tasks to the opencode server on the user's Mac over Tailscale: run shell commands and gh CLI, work in his local repos and files, and use his local provider logins — with health/version checks first, tightly scoped task text, and independent verification of the result."
 category: "Coding and automation"
 include_in_prompt: true
+license: Apache-2.0

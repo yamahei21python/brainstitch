@@ -18,3 +18,4 @@ skill_improvement:
   needs_review: false
   review_after: 2027-01-13T21:50:00+09:00
   reviewed_at: 2026-12-14T21:50:00+09:00
+license: Apache-2.0

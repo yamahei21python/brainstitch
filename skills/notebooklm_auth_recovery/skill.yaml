@@ -3,3 +3,4 @@ title: "NotebookLM Auth Recovery (ene)"
 description: "Recover the ene / Energy Audio NotebookLM authentication when the seed itself expires: present the Mac re-login command and the account email together, handle the silent PSIDTS capture failure, verify cookie names before transfer, move the fresh state to the VM master, re-sync the GitHub secret and prove it with Test Auth."
 category: "System operations"
 include_in_prompt: true
+license: Apache-2.0

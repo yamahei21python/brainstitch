@@ -3,3 +3,4 @@ title: "Dedicated Account Registration (Vault Password, Human-Verification Split
 description: "Register a dedicated (Muse) account on a site with email and password, a human-verification challenge, and an API token: set the password through a Secure Vault card, prepare the form up to the challenge and hand it to the user to solve in the same session, verify creation externally before retrying, and hand the token over through a Vault API connection verified by surrogate helpers (専用アカウント登録の分業プレイブック)."
 category: "Accounts and automation"
 include_in_prompt: true
+license: Apache-2.0
