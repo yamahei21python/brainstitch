@@ -340,11 +340,17 @@ def license_errors(repo: Path) -> list[str]:
     """全 skill と tools-dist コンポーネントにライセンス欄があるか（#64）。
 
     - `skills/<name>/skill.yaml` に非空の `license` 必須
+    - `license` が Apache-2.0 でない skill（第三者物）は非空の
+      `origin` 必須で、ルート `NOTICE.md` に `skills/<name>/` の
+      記載必須（NOTICE.md 自体が無い場合も error）
     - `tools-dist/` 直下の各ディレクトリは `tools-dist/COMPONENTS.yaml` に
       `path` と非空 `license` を記載必須（未記載・余剰 path も error）
     """
     errors: list[str] = []
     repo = Path(repo)
+    notice = repo / "NOTICE.md"
+    notice_text = notice.read_text(encoding="utf-8", errors="ignore") \
+        if notice.is_file() else None
     skills = repo / "skills"
     if skills.is_dir():
         for d in sorted(p for p in skills.iterdir()
@@ -360,9 +366,25 @@ def license_errors(repo: Path) -> list[str]:
                 errors.append(
                     f"skills/{d.name}/skill.yaml: parse error: {exc}")
                 continue
-            if not str(data.get("license") or "").strip():
+            license_name = str(data.get("license") or "").strip()
+            if not license_name:
                 errors.append(
                     f"skills/{d.name}/skill.yaml: license 欄が無い")
+            elif license_name.lower() != "apache-2.0":
+                # 第三者物: 出所（origin）と NOTICE.md 記載を必須にする。
+                if not str(data.get("origin") or "").strip():
+                    errors.append(
+                        f"skills/{d.name}/skill.yaml: license が "
+                        "Apache-2.0 でないため origin 欄が必須")
+                if notice_text is None:
+                    errors.append(
+                        f"skills/{d.name}: 第三者物のため NOTICE.md に "
+                        f"skills/{d.name}/ の記載が必須だが "
+                        "NOTICE.md が無い")
+                elif f"skills/{d.name}/" not in notice_text:
+                    errors.append(
+                        f"NOTICE.md: skills/{d.name}/ の記載が無い"
+                        "（第三者物）")
     td = repo / "tools-dist"
     if td.is_dir():
         names = sorted(p.name for p in td.iterdir()
