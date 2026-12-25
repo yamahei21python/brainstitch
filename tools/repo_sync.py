@@ -6,28 +6,20 @@ review レーン: 保護 commit ごとに1ブランチ。共有 sync ブラン�
 """
 from __future__ import annotations
 
-import re
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import lane_for_paths, new_ulid  # noqa: E402
 from gate import evaluate_merge, load_human_login  # noqa: E402
-from brain_git import git_run  # noqa: E402
+from brain_git import (  # noqa: E402
+    git_auth_env, git_run, github_https_url, mask_secrets,
+)
 from github_app import GitHubApp, app_name_for  # noqa: E402
 
 __all__ = ["lane_for_paths", "branch_name", "squash_message", "publish",
            "merge_review_pr", "reconcile", "is_merged",
            "ensure_git_identity", "mask_secrets"]
-
-# URL 内の認証情報（https://user:pass@host 形式）を伏せる
-_CRED_URL = re.compile(r"(https?://)[^/@\s]+@")
-
-
-def mask_secrets(text: str) -> str:
-    """token を含む URL の認証部をマスクする（ログ・例外用）。"""
-    return _CRED_URL.sub(r"\1***@", text or "")
 
 
 def branch_name(lane: str, agent: str, ulid: str | None = None) -> str:
@@ -46,8 +38,8 @@ def squash_message(commits: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _git(repo: Path, *args, check=True):
-    result = git_run(repo, *args)
+def _git(repo: Path, *args, check=True, env=None):
+    result = git_run(repo, *args, env=env)
     if check and result.returncode != 0:
         cmd = mask_secrets("git " + " ".join(str(a) for a in args))
         detail = mask_secrets((result.stderr or result.stdout or "").strip())
@@ -159,18 +151,19 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
             "gate_diff_known": diff_paths is not None}
     if plan["dry_run"]:
         return plan
-    # origin は token 無し URL のことがあるため、App token 付き URL へ push。
-    # token は URL 以外（plan・ログ・例外）に出さない（_git がマスクする）。
+    # origin は token 無し URL のことがあるため、token 無し URL＋認証は
+    # 環境変数（http.extraHeader）で渡して push する。token は URL・argv・
+    # plan・ログ・例外に出さない（_git がマスクする）。
     token = app.token()
     if not token or not app.repo_slug:
         raise RuntimeError("publish: App token or repo_slug unavailable")
-    # "access-token:" の字面は secret scan の誤検知になるため分割する
-    push_url = (f"https://x-access-token" f":{token}@github.com/"
-                f"{app.repo_slug}.git")
+    remote_url = github_https_url(app.repo_slug)
+    auth_env = git_auth_env(token)
     # push 前に remote main を fetch し、PR 差分全体で gate を再判定する。
     # fetch できない場合は差分全体を確認できないため自動 merge しない
     # （PR は作るが needs-human で人間確認に回す）。
-    fetched = _git(repo, "fetch", "-q", push_url, "main", check=False)
+    fetched = _git(repo, "fetch", "-q", remote_url, "main", check=False,
+                   env=auth_env)
     if fetched.returncode == 0:
         diff_paths = pr_diff_paths(repo, head_sha, base_ref="FETCH_HEAD")
     else:
@@ -186,7 +179,8 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
         plan["gate_diff_known"] = True
     plan["gate"] = gate
     plan["gate_paths"] = gate_paths
-    _git(repo, "push", push_url, f"{head_sha}:refs/heads/{branch}")
+    _git(repo, "push", remote_url, f"{head_sha}:refs/heads/{branch}",
+         env=auth_env)
     # check-run は push 成功後に head sha へ作成（DESIGN §5.9）
     app.create_check_run(head_sha)
     needs_human = lane == "review" or not gate["mergeable"]

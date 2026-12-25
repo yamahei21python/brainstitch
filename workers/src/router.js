@@ -14,6 +14,9 @@
 //
 // 認証: agent 別 Bearer トークン。保存・照合は sha256 hash のみ。
 // admin は env ADMIN_TOKEN_SHA256（secret、hash のみ）と照合する。
+// 非公開パス（未知パス含む）は認証前に IP 単位の試行制限をかける
+// （未認証 flood で body 読込・hash・D1 を焼かない）。未知パスは
+// 認証できた相手にだけ 404、それ以外は 401 を返す（列挙防止）。
 
 import {
   hmacSha256Hex, isAgentName, parseBearer, sha256Hex, timingSafeEqualHex,
@@ -41,12 +44,21 @@ function clampLimit(raw, fallback = 20) {
   return Math.min(n, 100);
 }
 
+function clientIp(request) {
+  const direct = request.headers.get("cf-connecting-ip");
+  if (direct) return direct.trim();
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
+  return "unknown";
+}
+
 export function createHandler({
   store,
   adminTokenHash = null,
   now = () => new Date(),
   requireSignature = false,
   rateLimitPerMin = 60,
+  ipRateLimitPerMin = 120,
   signatureWindowSec = 300,
 }) {
   async function verifySignature(request, url, rawBody, token) {
@@ -97,6 +109,14 @@ export function createHandler({
     if (!ok) throw new HttpError(429, "rate limit exceeded");
   }
 
+  async function enforceIpRateLimit(request) {
+    if (typeof store.consumeRateLimit !== "function") return true;
+    const nowEpoch = Math.floor(now().getTime() / 1000);
+    // 未認証を含む全リクエストが対象。認証済み agent の識別とは別キーにする。
+    return store.consumeRateLimit(
+      `ip:${clientIp(request)}`, 60, ipRateLimitPerMin, nowEpoch);
+  }
+
   function canAccess(auth, agent) {
     return auth.role === "admin" || auth.agent === agent;
   }
@@ -126,19 +146,31 @@ export function createHandler({
     if (problem) throw new HttpError(400, problem);
     if (!canAccess(auth, payload.agent)) throw new HttpError(403, "forbidden");
     const receivedAt = now().toISOString();
+    // クライアント申告の conformance/drifts は保存に使わず、desired と
+    // measured をサーバ側で再照合した値を正とする（desired 取得不可・
+    // 不正なら unknown）。
+    let conformance = "unknown";
+    let drifts = [];
+    const desired = await store.getDesired(payload.agent);
+    if (desired && !validateDesired(desired)) {
+      const checked = checkConformance(desired, payload.measured);
+      conformance = checked.conformance;
+      drifts = checked.drifts;
+    }
+    const storedPayload = { ...payload, conformance, drifts };
     const id = await store.insertStatus({
       agent: payload.agent,
       reported_at: payload.reported_at,
       received_at: receivedAt,
       desired_commit: payload.desired_commit,
-      conformance: payload.conformance,
-      payload,
+      conformance,
+      payload: storedPayload,
     });
-    await store.insertDriftEvents(id, payload.agent, receivedAt, payload.drifts ?? []);
+    await store.insertDriftEvents(id, payload.agent, receivedAt, drifts);
     if (store.touchAgentActivity) {
       await store.touchAgentActivity(payload.agent, receivedAt);
     }
-    return { ok: true, id, agent: payload.agent, conformance: payload.conformance,
+    return { ok: true, id, agent: payload.agent, conformance,
              received_at: receivedAt };
   }
 
@@ -202,11 +234,17 @@ export function createHandler({
         return json(200, { ok: true, version: API_VERSION, time: now().toISOString() });
       }
 
+      // 非公開パス（未知パス含む）は body 読込・hash・D1 の前に IP 単位で制限。
+      if (!(await enforceIpRateLimit(request))) {
+        return json(429, { error: "rate limit exceeded" });
+      }
+      // トークンが無いリクエストは body を読まずに 401。
+      if (!parseBearer(request)) return json(401, { error: "unauthorized" });
+
       const known = [
         "/v1/desired", "/v1/status", "/v1/drift-proposal", "/mcp",
         "/v1/admin/agents", "/v1/admin/summary", "/v1/admin/events",
       ];
-      if (!known.includes(path)) return json(404, { error: "not found" });
 
       let rawBody = "";
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -218,6 +256,8 @@ export function createHandler({
 
       const auth = await authenticate(request, url, rawBody);
       if (!auth) return json(401, { error: "unauthorized" });
+      // 未知パスは認証できた相手にだけ 404（未認証は上で 401）。
+      if (!known.includes(path)) return json(404, { error: "not found" });
       // 書き込み系に加え、GET の desired/status も agent 単位で制限する
       // （admin は enforceRateLimit 内で免除。health は公開のため対象外）。
       if (request.method === "POST" || request.method === "DELETE"

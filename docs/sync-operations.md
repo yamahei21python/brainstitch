@@ -72,9 +72,11 @@ python3 tools/publish_desired.py --repo . --all --kv \
 - `--kv-blobs` は content-addressable blob（`desired-blob:<sha256>`）と
   ポインタ（`desired:<agent>` = `{"$blob":"<sha256>"}`）で投入する。
   Workers はポインタを解決して返す。既存の inline 形式も解釈可。
-- `--prune-blobs`（要 `--all --kv-blobs`）は参照されない
-  `desired-blob:*` を削除する。worktree が dirty なら既定で配布を拒否
-  （`--allow-dirty` で許可）。
+- `--prune-blobs`（要 `--all --kv --kv-blobs`）は参照されない
+  `desired-blob:*` を削除する。blob には KV metadata `created_at` が
+  付き、`--prune-grace-sec`（既定 3600 秒）以内に作成された blob は
+  同時実行中の別 publish とみなして残す（pointer 孤立防止）。
+  worktree が dirty なら既定で配布を拒否（`--allow-dirty` で許可）。
 - GHA で自動配布する場合は repo secrets に `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
   （`.github/workflows/publish-desired.yml`。未設定なら skip）。
@@ -111,7 +113,9 @@ schema 1 と 2 の両方を受け付けるが、旧 repo 相対 key（`build/` `
   `tools/client.py` と `tools/worker_admin.py` は自動付与する（`tools/brain_api.py`）。
   無効化は Worker の環境変数 `REQUIRE_REQUEST_SIGNATURE=0`。
 - レート制限: agent の POST/DELETE は分あたり `RATE_LIMIT_PER_MIN`（既定 60）
-  を超えると 429。D1 の `rate_limits` テーブルで窓を数える。
+  を超えると 429。D1 の `rate_limits` テーブルで窓を数える。非公開パス全体
+  （未認証・未知パス含む）には IP 単位の試行制限 `IP_RATE_LIMIT_PER_MIN`
+  （既定 120）を認証・body 読込前に適用する（`cf-connecting-ip` 基準）。
 - ETag: `GET /v1/desired` は `ETag` を返し、`If-None-Match` 一致で 304。
   client は `~/.cache/muse-brain/desired-<agent>.{json,etag}` にキャッシュし、
   304 ではキャッシュを使う（`MUSE_BRAIN_CACHE_DIR` で変更可）。
@@ -166,7 +170,9 @@ hash が desired と一致する場合のみ実施し、通常ファイルの sy
 python3 tools/worker_admin.py summary --stale-sec 3600
 ```
 
-- `conformance`: `ok` / `drift` / `unknown`（status 未報告）
+- `conformance`: `ok` / `drift` / `unknown`（status 未報告、または desired
+  取得不可でサーバ側照合できない status）。値はクライアント申告ではなく
+  POST /v1/status 時にサーバ側で desired と `measured` を再照合した結果。
 - `drift_count`: 最新 status の乖離件数
 - `stale`: 最終受信が閾値より古い（status 未報告も stale）
 

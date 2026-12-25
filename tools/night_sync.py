@@ -53,7 +53,9 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import load_yaml  # noqa: E402
-from brain_git import git_run  # noqa: E402
+from brain_git import (  # noqa: E402
+    git_auth_env, git_run, github_https_url, mask_secrets,
+)
 from github_app import GitHubApp  # noqa: E402
 import link as link_mod  # noqa: E402
 
@@ -84,16 +86,20 @@ DEFAULT_SLOT = {"kind": "daily_fixed", "timezone": "Asia/Tokyo",
 
 
 def pull_ff(repo: Path, agent: str) -> dict:
-    """App token で fetch し fast-forward のみ pull。失敗は報告のみ。"""
+    """App token で fetch し fast-forward のみ pull。失敗は報告のみ。
+
+    token は URL・argv に載せず環境変数（http.extraHeader）で渡す。
+    失敗 detail は URL 認証情報と token 値を mask_secrets で伏せる。
+    """
     app = GitHubApp(agent)
     if app.dry_run:
         return {"action": "skip-no-app", "detail": "鍵/App設定なし"}
     tok = app.token()
-    url = (f"https://x-access-token" f":{tok}@github.com/"
-           f"{app.repo_slug}.git")
-    r = git_run(repo, "fetch", "-q", url, "main")
+    url = github_https_url(app.repo_slug)
+    r = git_run(repo, "fetch", "-q", url, "main", env=git_auth_env(tok))
     if r.returncode != 0:
-        return {"action": "fetch-failed", "detail": r.stderr.strip()[-300:]}
+        detail = mask_secrets((r.stderr or "").strip(), (tok,))[-300:]
+        return {"action": "fetch-failed", "detail": detail}
     before = git_run(repo, "rev-parse", "HEAD").stdout.strip()
     r = git_run(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
     if r.returncode != 0:

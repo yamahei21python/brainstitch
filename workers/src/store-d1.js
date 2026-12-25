@@ -90,19 +90,17 @@ export function createD1Store(env) {
     },
 
     async consumeNonce(nonce, nowEpoch, ttlSec) {
-      const row = await db
-        .prepare("SELECT expires_at FROM request_nonces WHERE nonce = ?")
-        .bind(nonce)
-        .first();
-      if (row && row.expires_at >= nowEpoch) return false;
-      await db
+      // 判定と更新を1文で原子的に行う（SELECT→UPSERT の競合で同じ
+      // nonce が2回とも通るのを防ぐ）。changes=1 の1回だけが勝者。
+      const result = await db
         .prepare(
           `INSERT INTO request_nonces (nonce, expires_at) VALUES (?, ?)
-           ON CONFLICT(nonce) DO UPDATE SET expires_at = excluded.expires_at`,
+           ON CONFLICT(nonce) DO UPDATE SET expires_at = excluded.expires_at
+           WHERE request_nonces.expires_at < ?`,
         )
-        .bind(nonce, nowEpoch + ttlSec)
+        .bind(nonce, nowEpoch + ttlSec, nowEpoch)
         .run();
-      return true;
+      return (result.meta?.changes ?? 0) === 1;
     },
 
     async pruneNonces(beforeEpoch) {
@@ -203,15 +201,28 @@ export function createD1Store(env) {
                FROM status_reports WHERE agent = ? ORDER BY id DESC LIMIT ?`)
             .bind(agent, limit);
       const { results } = await query.all();
-      return results.map((r) => ({
-        id: r.id,
-        agent: r.agent,
-        reported_at: r.reported_at,
-        received_at: r.received_at,
-        desired_commit: r.desired_commit,
-        conformance: r.conformance,
-        payload: JSON.parse(r.payload_json),
-      }));
+      return results.map((r) => {
+        let payload = null;
+        try {
+          payload = JSON.parse(r.payload_json);
+        } catch (err) {
+          // 破損・旧形式の1行で履歴・latestStatus 全体を 500 にしない
+          // （payload は null で返し、ログには stack だけを出す）。
+          console.error(
+            "store-d1.listStatus: invalid payload_json",
+            err instanceof Error ? err.stack : String(err),
+          );
+        }
+        return {
+          id: r.id,
+          agent: r.agent,
+          reported_at: r.reported_at,
+          received_at: r.received_at,
+          desired_commit: r.desired_commit,
+          conformance: r.conformance,
+          payload,
+        };
+      });
     },
 
     async latestStatus(agent) {

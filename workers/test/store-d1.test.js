@@ -216,3 +216,57 @@ test("nonce replay protection and prune", { skip }, async () => {
   assert.equal(rows[0].nonce, nonce);
   assert.equal(rows[0].expires_at, 2300);
 });
+
+test("consumeNonce is atomic under concurrent replay", { skip }, async () => {
+  const { db, store } = setup();
+  const nonce = "c".repeat(20);
+  // 旧実装（SELECT→UPSERT の2文）では両方 true になっていた並行呼び出し
+  const results = await Promise.all([
+    store.consumeNonce(nonce, 1000, 300),
+    store.consumeNonce(nonce, 1000, 300),
+  ]);
+  assert.deepEqual(results.slice().sort(), [false, true]);
+  const row = db.prepare(
+    "SELECT expires_at FROM request_nonces WHERE nonce = ?").get(nonce);
+  assert.equal(row.expires_at, 1300);
+});
+
+test("listStatus tolerates corrupt payload_json and unknown conformance", { skip }, async () => {
+  const { db, store } = setup();
+  await store.upsertAgent("A", sha("tok"), "2026-01-01T00:00:00Z");
+  await store.insertStatus({
+    agent: "A", reported_at: "2026-01-01T00:00:00Z",
+    received_at: "2026-01-01T00:00:01Z", desired_commit: "abc",
+    conformance: "unknown",
+    payload: { schema: 1, agent: "A", conformance: "unknown" },
+  });
+  const id2 = await store.insertStatus({
+    agent: "A", reported_at: "2026-01-01T00:01:00Z",
+    received_at: "2026-01-01T00:01:01Z", desired_commit: "abc",
+    conformance: "ok", payload: { schema: 1, agent: "A", conformance: "ok" },
+  });
+  // 破損行は最新側に置く
+  db.prepare("UPDATE status_reports SET payload_json = ? WHERE id = ?")
+    .run("{broken json", id2);
+  const orig = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  let rows;
+  let latest;
+  try {
+    rows = await store.listStatus("A", 5);
+    latest = await store.latestStatus("A");
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].id, id2);
+  assert.equal(rows[0].payload, null);
+  assert.equal(rows[1].payload.agent, "A");
+  assert.equal(rows[1].conformance, "unknown");
+  assert.equal(latest.id, id2);
+  assert.equal(latest.payload, null);
+  // listStatus と latestStatus（内部で listStatus）の2回。payload 本文は出さない
+  assert.equal(logged.length, 2);
+  assert.ok(!String(logged[0]).includes("{broken"));
+});

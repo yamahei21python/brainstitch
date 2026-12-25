@@ -128,15 +128,16 @@ class TestPublishDesired(unittest.TestCase):
         self.assertTrue(ok["agents"][0]["dirty"])
 
     def test_prune_blobs_removes_only_unreferenced(self):
-        import hashlib
-        calls = {"put": [], "delete": []}
+        calls = {"put": [], "delete": [], "meta": {}}
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "w.toml"
             cfg.write_text("x")
             written = {}
 
-            def fake_put(key, text, wrangler_config, binding, timeout=120):
+            def fake_put(key, text, wrangler_config, binding, timeout=120,
+                         metadata=None):
                 calls["put"].append(key)
+                calls["meta"][key] = metadata
                 written[key] = text
 
             used = None
@@ -145,24 +146,91 @@ class TestPublishDesired(unittest.TestCase):
                 nonlocal used
                 ptr = written["desired:TestAgent"]
                 used = json.loads(ptr)["$blob"]
-                return [f"desired-blob:{used}", "desired-blob:" + "f" * 64]
+                return [
+                    {"name": f"desired-blob:{used}", "metadata": None},
+                    {"name": "desired-blob:" + "f" * 64,
+                     "metadata": {"created_at": 1}},
+                ]
 
             def fake_delete(key, wrangler_config, binding, timeout=120):
                 calls["delete"].append(key)
 
             with mock.patch.object(publish_desired, "_kv_put_key", fake_put), \
-                    mock.patch.object(publish_desired, "_kv_list_keys", fake_list), \
+                    mock.patch.object(publish_desired, "_kv_list_entries", fake_list), \
                     mock.patch.object(publish_desired, "_kv_delete_key", fake_delete):
                 result = publish_desired.publish(
                     self.repo, ["TestAgent"], out_dir=None, kv=True,
                     kv_blobs=True, prune_blobs=True, wrangler_config=cfg)
         self.assertIn(f"desired-blob:{used}", calls["put"])
+        # blob には作成時刻 metadata が付く（猶予判定用）
+        self.assertIsInstance(
+            calls["meta"][f"desired-blob:{used}"]["created_at"], int)
         self.assertEqual(calls["delete"], ["desired-blob:" + "f" * 64])
         self.assertEqual(result["gc"]["removed"], ["desired-blob:" + "f" * 64])
+
+    def test_prune_blobs_keeps_recent_unreferenced_in_grace(self):
+        import time as _time
+        now = int(_time.time())
+        fresh = "a" * 64
+        old = "b" * 64
+        legacy = "c" * 64
+        calls = {"delete": []}
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "w.toml"
+            cfg.write_text("x")
+            written = {}
+
+            def fake_put(key, text, wrangler_config, binding, timeout=120,
+                         metadata=None):
+                written[key] = text
+
+            def fake_list(prefix, wrangler_config, binding, timeout=120):
+                used = json.loads(written["desired:TestAgent"])["$blob"]
+                return [
+                    {"name": f"desired-blob:{used}",
+                     "metadata": {"created_at": now}},
+                    {"name": f"desired-blob:{fresh}",
+                     "metadata": {"created_at": now - 60}},
+                    {"name": f"desired-blob:{old}",
+                     "metadata": {"created_at": now - 7200}},
+                    {"name": f"desired-blob:{legacy}", "metadata": None},
+                ]
+
+            def fake_delete(key, wrangler_config, binding, timeout=120):
+                calls["delete"].append(key)
+
+            with mock.patch.object(publish_desired, "_kv_put_key", fake_put), \
+                    mock.patch.object(publish_desired, "_kv_list_entries", fake_list), \
+                    mock.patch.object(publish_desired, "_kv_delete_key", fake_delete):
+                result = publish_desired.publish(
+                    self.repo, ["TestAgent"], out_dir=None, kv=True,
+                    kv_blobs=True, prune_blobs=True, wrangler_config=cfg)
+        # 猶予内の新規 blob と使用中 blob は残し、古い孤立だけ消す
+        self.assertEqual(
+            result["gc"]["removed"],
+            [f"desired-blob:{old}", f"desired-blob:{legacy}"])
+        self.assertEqual(calls["delete"], result["gc"]["removed"])
+        self.assertEqual(
+            result["gc"]["kept_recent"], [f"desired-blob:{fresh}"])
 
     def test_kv_requires_wrangler_config(self):
         with self.assertRaises(ValueError):
             publish_desired.publish(self.repo, ["TestAgent"], kv=True)
+
+    def test_prune_blobs_requires_all_agents(self):
+        with self.assertRaises(ValueError):
+            publish_desired.publish(
+                self.repo, ["TestAgent", "GhostAgent"], out_dir=None,
+                kv=True, kv_blobs=True, prune_blobs=True,
+                wrangler_config=self.root / "w.toml")
+
+    def test_prune_blobs_without_kv_refused(self):
+        # --kv 無しだと used_blobs が空になり全 blob を消し得るため拒否
+        with self.assertRaises(ValueError):
+            publish_desired.publish(
+                self.repo, ["TestAgent"], out_dir=None, kv=False,
+                kv_blobs=True, prune_blobs=True,
+                wrangler_config=self.root / "w.toml")
 
     def test_no_agents(self):
         empty = self.root / "empty"

@@ -197,6 +197,135 @@ class HeldFlushTest(unittest.TestCase):
             self.assertEqual(published, [("sync", [held["sha"]])])
 
 
+class PublishTokenHygieneTest(unittest.TestCase):
+    def test_publish_auth_not_in_argv_or_url(self):
+        calls = []
+        token = "ghs_secretTokenValue123"
+
+        class FakeApp:
+            dry_run = False
+            repo_slug = "owner/repo"
+
+            def token(self):
+                return token
+
+            def create_check_run(self, sha):
+                return {}
+
+            def create_pr(self, branch, title, body, labels=None):
+                return {"number": 5}
+
+            def api(self, method, path, body=None):
+                return []
+
+            def merge_pr(self, number, msg):
+                return True
+
+        def fake_git(repo, *args, check=True, env=None):
+            calls.append((args, env))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as td:
+            head = "a" * 40
+            with mock.patch.object(repo_sync, "pr_diff_paths",
+                                   return_value=[]), \
+                    mock.patch.object(
+                        repo_sync, "_gate_for_paths",
+                        return_value={"mergeable": True, "reasons": [],
+                                      "protected_paths": []}), \
+                    mock.patch.object(repo_sync, "_git", fake_git):
+                repo_sync.publish(
+                    Path(td),
+                    [{"sha": head, "subject": "s", "writer": "w",
+                      "agent": "example-agent", "paths": ["a.md"]}],
+                    "sync", "example-agent", FakeApp())
+        # fetch + push の2回。URL・argv に token を載せず env で渡す
+        self.assertEqual(len(calls), 2)
+        for args, env in calls:
+            joined = " ".join(args)
+            self.assertNotIn(token, joined)
+            self.assertNotIn("x-access-token", joined)
+            self.assertIn("https://github.com/owner/repo.git", args)
+            self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.extraHeader")
+            self.assertIn("AUTHORIZATION: basic ",
+                          env["GIT_CONFIG_VALUE_0"])
+
+
+class ValidateBeforeCommitTest(unittest.TestCase):
+    def _repo_with_two_writers(self, td: str):
+        repo = make_repo(Path(td) / "repo")
+        for rel in ("tools/a.py", "tools/b.py"):
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"# {rel}\n", encoding="utf-8")
+        state_dir = Path(td) / "state"
+        state_dir.mkdir()
+        classify = {"by_writer": {"w1": ["tools/a.py"],
+                                  "w2": ["tools/b.py"]},
+                    "human": [], "unattributed": []}
+        return repo, state_dir, classify
+
+    def test_validate_failure_leaves_no_partial_commits(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, state_dir, classify = self._repo_with_two_writers(td)
+            head_before = git(repo, "rev-parse", "HEAD")
+            published = []
+            with mock.patch.object(sync_daemon, "classify",
+                                   return_value=classify), \
+                    mock.patch.object(
+                        sync_daemon, "validate_repo",
+                        return_value=SimpleNamespace(errors=["boom"])) as v, \
+                    mock.patch.object(
+                        sync_daemon, "GitHubApp",
+                        return_value=SimpleNamespace(dry_run=False)), \
+                    mock.patch.object(
+                        sync_daemon, "publish",
+                        lambda *a, **kw: published.append(a)):
+                result = sync_daemon.run_cycle(
+                    repo, "example-agent", state_dir=state_dir,
+                    backup_root=state_dir / "backups", debounce_minutes=15)
+            self.assertEqual(result["action"], "validate-failed")
+            self.assertEqual(result["errors"], ["boom"])
+            self.assertEqual(result["commits"], [])
+            # 全 writer 分を commit する前に1回だけ validate する
+            self.assertEqual(v.call_count, 1)
+            self.assertEqual(git(repo, "rev-parse", "HEAD"), head_before)
+            self.assertEqual(published, [])
+            status = git(repo, "status", "--porcelain",
+                         "--untracked-files=all")
+            self.assertIn("tools/a.py", status)
+            self.assertIn("tools/b.py", status)
+
+    def test_validate_once_then_commit_all_writers(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, state_dir, classify = self._repo_with_two_writers(td)
+            published = []
+            with mock.patch.object(sync_daemon, "classify",
+                                   return_value=classify), \
+                    mock.patch.object(
+                        sync_daemon, "validate_repo",
+                        return_value=SimpleNamespace(errors=[])) as v, \
+                    mock.patch.object(
+                        sync_daemon, "GitHubApp",
+                        return_value=SimpleNamespace(dry_run=False)), \
+                    mock.patch.object(
+                        sync_daemon, "publish",
+                        lambda *a, **kw: published.append(a) or
+                        {"branch": "sync/x"}):
+                result = sync_daemon.run_cycle(
+                    repo, "example-agent", state_dir=state_dir,
+                    backup_root=state_dir / "backups", debounce_minutes=15,
+                    now=True)
+            self.assertEqual(result["action"], "cycle-done")
+            self.assertEqual(len(result["commits"]), 2)
+            self.assertEqual(v.call_count, 1)
+            # tools/** は保護パスなので review レーンで1件ずつ publish（2件）
+            self.assertEqual(len(published), 2)
+            subjects = [c["subject"] for c in result["commits"]]
+            self.assertEqual(sorted(subjects),
+                             ["w1: update 1 file(s)", "w2: update 1 file(s)"])
+
+
 class DriftDisabledCoreTest(unittest.TestCase):
     def test_disabled_core_is_not_drift(self):
         desired = {

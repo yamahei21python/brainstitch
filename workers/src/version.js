@@ -8,4 +8,4 @@
 // 判別できない。デプロイ記録（tools/deploy_worker.py）と突き合わせて
 // 「いつ・どの commit・どの version が本番か」を特定する
 // （手順は workers/README.md「デプロイ状態の判別」）。
-export const WORKER_VERSION = "0.2.0";
+export const WORKER_VERSION = "0.2.1";

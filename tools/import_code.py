@@ -59,6 +59,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from brain_common import atomic_write  # noqa: E402
 from export_public import ALLOWLIST, EXCLUDES  # noqa: E402
 
 # allowlist に含まれるが instance 側の実値を持つため取り込まないパス。
@@ -285,17 +286,20 @@ def plan(source: Path, target: Path, ref: str = "HEAD",
 
 def apply(source: Path, target: Path, planned: dict,
           source_label: str) -> dict:
-    """計画を適用し manifest を書く。"""
+    """計画を適用し manifest を書く。
+
+    ファイルは atomic_write で1つずつ置換し、manifest は最後に書く
+    （途中で落ちても書きかけのファイルを残さない）。manifest 更新前に
+    落ちた場合は旧 manifest と実ツリーの不一致を --check が検出できる。
+    """
     hashes: dict[str, str] = {}
     for rel in planned["selected"]:
         mode, sha = planned["tree"][rel]
         blob = _git(source, "cat-file", "blob", sha)
         dest = target / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.is_symlink():
             dest.unlink()
-        dest.write_bytes(blob)
-        dest.chmod(0o755 if mode == "100755" else 0o644)
+        atomic_write(dest, blob, mode=0o755 if mode == "100755" else 0o644)
         hashes[rel] = hashlib.sha256(blob).hexdigest()
     manifest = {
         "schema": 1,
@@ -305,10 +309,10 @@ def apply(source: Path, target: Path, planned: dict,
         "files": hashes,
     }
     manifest_path = target / MANIFEST_REL
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n", encoding="utf-8")
+    atomic_write(
+        manifest_path,
+        (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True)
+         + "\n").encode("utf-8"))
     return manifest
 
 

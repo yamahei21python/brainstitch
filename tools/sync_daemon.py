@@ -169,11 +169,21 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
         quarantine = Quarantine(state_dir)
         quarantined = set(quarantine.quarantined_paths())
         commits = []
+        # 先に全 writer の変更を確定させてから 1 回だけ validate する。
+        # （validate は作業ツリーを見るため commit 前後で結果は同じ。
+        #  途中の writer で失敗して先行 commit を取り残す状態を作らない）
+        groups = []
         for writer, paths in sorted(cls["by_writer"].items()):
             paths = [p for p in paths
                      if str((repo / p).resolve()) not in quarantined]
-            if not paths:
-                continue
+            if paths:
+                groups.append((writer, paths))
+        if not dry_run and groups:
+            vres = validate_repo(repo, agent=agent)
+            if vres.errors:
+                return {"action": "validate-failed", "errors": vres.errors,
+                        "rejected": rejected, "commits": []}
+        for writer, paths in groups:
             lane = lane_for_paths(paths)
             subject = f"{writer}: update {len(paths)} file(s)"
             if dry_run:
@@ -181,10 +191,6 @@ def run_cycle(repo: Path, agent: str = "example-agent", dry_run: bool = False,
                                 "writer": writer, "agent": agent,
                                 "paths": paths, "lane": lane})
                 continue
-            vres = validate_repo(repo, agent=agent)
-            if vres.errors:
-                return {"action": "validate-failed", "errors": vres.errors,
-                        "rejected": rejected}
             # identity 無し clone でも commit できるよう bot identity を補完
             ensure_git_identity(repo, agent)
             _git(repo, "add", "--", *paths)

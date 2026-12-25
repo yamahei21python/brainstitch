@@ -18,6 +18,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -25,6 +26,8 @@ from brain_common import atomic_write  # noqa: E402
 import desired_state  # noqa: E402
 
 DEFAULT_OUT_DIR = "desired"
+# prune 直前に別の publish が put したばかりの blob を消さない猶予（秒）。
+DEFAULT_BLOB_GRACE_SEC = 3600
 
 
 def discover_agents(repo: Path) -> list[str]:
@@ -49,29 +52,55 @@ def _kv_run(args: list[str], wrangler_config: Path, timeout: int) -> str:
 
 
 def _kv_put_key(key: str, text: str, wrangler_config: Path,
-                binding: str, timeout: int = 120) -> None:
+                binding: str, timeout: int = 120,
+                metadata: dict | None = None) -> None:
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(
                 "w", suffix=".json", delete=False, encoding="utf-8") as fh:
             fh.write(text)
             tmp = Path(fh.name)
-        _kv_run(["key", "put", key, "--path", str(tmp), "--binding", binding,
-                 "--remote"], wrangler_config, timeout)
+        args = ["key", "put", key, "--path", str(tmp), "--binding", binding,
+                "--remote"]
+        if metadata is not None:
+            args += ["--metadata", json.dumps(metadata, ensure_ascii=False)]
+        _kv_run(args, wrangler_config, timeout)
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
 
 
-def _kv_list_keys(prefix: str, wrangler_config: Path, binding: str,
-                  timeout: int = 120) -> list[str]:
+def _kv_list_entries(prefix: str, wrangler_config: Path, binding: str,
+                     timeout: int = 120) -> list[dict]:
+    """prefix 配下の key 名と metadata を返す（wrangler の JSON 出力）。"""
     out = _kv_run(["key", "list", "--prefix", prefix, "--binding", binding,
                    "--remote"], wrangler_config, timeout)
     try:
         rows = json.loads(out)
     except ValueError:
         return []
-    return [r.get("name") for r in rows if isinstance(r, dict) and r.get("name")]
+    entries = []
+    for r in rows:
+        if isinstance(r, str):
+            entries.append({"name": r, "metadata": None})
+        elif isinstance(r, dict) and r.get("name"):
+            entries.append({"name": r["name"], "metadata": r.get("metadata")})
+    return entries
+
+
+def _blob_created_at(metadata) -> float | None:
+    """KV metadata の created_at（epoch 秒）。無ければ None。"""
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            return None
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get("created_at")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
 
 
 def _kv_delete_key(key: str, wrangler_config: Path, binding: str,
@@ -90,7 +119,7 @@ def _kv_put(agent: str, text: str, wrangler_config: Path,
         return None
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     _kv_put_key(f"desired-blob:{digest}", text, wrangler_config, binding,
-                timeout)
+                timeout, metadata={"created_at": int(time.time())})
     pointer = json.dumps({"$blob": digest}) + "\n"
     _kv_put_key(f"desired:{agent}", pointer, wrangler_config, binding,
                 timeout)
@@ -101,7 +130,8 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
             kv: bool = False, wrangler_config: Path | None = None,
             dry_run: bool = False, render: bool = True,
             kv_binding: str = "DESIRED_KV", kv_blobs: bool = False,
-            allow_dirty: bool = False, prune_blobs: bool = False) -> dict:
+            allow_dirty: bool = False, prune_blobs: bool = False,
+            prune_grace_sec: int = DEFAULT_BLOB_GRACE_SEC) -> dict:
     repo = Path(repo)
     if not agents:
         return {"agents": [], "note": "no agents under agents/"}
@@ -109,6 +139,12 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
         raise ValueError("--kv requires --wrangler-config (real put)")
     if prune_blobs and not kv_blobs:
         raise ValueError("--prune-blobs requires --kv-blobs")
+    if prune_blobs and not kv:
+        raise ValueError("--prune-blobs requires --kv")
+    if prune_blobs and set(agents) != set(discover_agents(repo)):
+        raise ValueError(
+            "--prune-blobs requires all agents under agents/ "
+            "(partial prune would delete other agents' blobs)")
     results = []
     used_blobs: set[str] = set()
     for agent in agents:
@@ -165,14 +201,28 @@ def publish(repo: Path, agents: list[str], out_dir: Path | None = None,
         if dry_run or wrangler_config is None:
             out["gc"] = {"dry_run": True, "candidates": sorted(used_blobs)}
         else:
-            keys = _kv_list_keys("desired-blob:", wrangler_config, kv_binding)
-            removed = []
-            for key in keys:
+            entries = _kv_list_entries("desired-blob:", wrangler_config,
+                                       kv_binding)
+            now = time.time()
+            removed, kept_recent, kept_used = [], [], []
+            for entry in entries:
+                key = entry["name"]
                 sha = key.split(":", 1)[1] if ":" in key else ""
-                if sha and sha not in used_blobs:
-                    _kv_delete_key(key, wrangler_config, kv_binding)
-                    removed.append(key)
-            out["gc"] = {"removed": removed}
+                if not sha:
+                    continue
+                if sha in used_blobs:
+                    kept_used.append(key)
+                    continue
+                # 直前に別 publish が put した blob を消さない（pointer 孤立防止）
+                created = _blob_created_at(entry.get("metadata"))
+                if (created is not None and prune_grace_sec > 0
+                        and now - created < prune_grace_sec):
+                    kept_recent.append(key)
+                    continue
+                _kv_delete_key(key, wrangler_config, kv_binding)
+                removed.append(key)
+            out["gc"] = {"removed": removed, "kept_recent": kept_recent,
+                         "kept_used": sorted(kept_used)}
     return out
 
 
@@ -200,6 +250,9 @@ def main(argv=None) -> int:
                     help="dirty worktree でも配布する（既定は拒否）")
     ap.add_argument("--prune-blobs", action="store_true",
                     help="--kv-blobs で参照されない blob を削除（要 --all）")
+    ap.add_argument("--prune-grace-sec", type=int,
+                    default=DEFAULT_BLOB_GRACE_SEC,
+                    help="prune で残す新規 blob の猶予秒数（metadata.created_at 基準）")
     args = ap.parse_args(argv)
 
     repo = Path(args.repo)
@@ -211,9 +264,10 @@ def main(argv=None) -> int:
         print(json.dumps({"error": "no agents under agents/"},
                          ensure_ascii=False), file=sys.stderr)
         return 1
-    if args.prune_blobs and (not args.all or not args.kv_blobs):
-        print(json.dumps({"error": "--prune-blobs requires --all --kv-blobs"},
-                         ensure_ascii=False), file=sys.stderr)
+    if args.prune_blobs and (not args.all or not args.kv_blobs or not args.kv):
+        print(json.dumps(
+            {"error": "--prune-blobs requires --all --kv --kv-blobs"},
+            ensure_ascii=False), file=sys.stderr)
         return 1
     out_dir = None if args.no_local else Path(
         args.out_dir if args.out_dir is not None else repo / DEFAULT_OUT_DIR)
@@ -223,7 +277,8 @@ def main(argv=None) -> int:
                          wrangler_config=config, dry_run=args.dry_run,
                          render=not args.no_render, kv_binding=args.kv_binding,
                          kv_blobs=args.kv_blobs, allow_dirty=args.allow_dirty,
-                         prune_blobs=args.prune_blobs)
+                         prune_blobs=args.prune_blobs,
+                         prune_grace_sec=args.prune_grace_sec)
     except (ValueError, RuntimeError, OSError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False),
               file=sys.stderr)

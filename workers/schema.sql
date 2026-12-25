@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS status_reports (
   reported_at    TEXT NOT NULL,
   received_at    TEXT NOT NULL,
   desired_commit TEXT NOT NULL,
-  conformance    TEXT NOT NULL CHECK (conformance IN ('ok', 'drift')),
+  conformance    TEXT NOT NULL CHECK (conformance IN ('ok', 'drift', 'unknown')),
+  -- conformance はサーバ側で desired と measured を再照合した値。
+  -- desired を取得できない/壊れている場合は 'unknown'（クライアント申告は採用しない）。
   payload_json   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_status_agent_id

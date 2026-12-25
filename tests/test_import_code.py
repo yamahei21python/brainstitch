@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import import_code  # noqa: E402
@@ -274,6 +275,57 @@ class ImportCodeTest(unittest.TestCase):
         import_code.apply(self.source, self.target, planned, "public")
         self.assertEqual(
             (self.target / "tools/tool.py").read_text(), "# v2\n")
+
+    def test_apply_writes_atomic_and_manifest_last(self):
+        planned = import_code.plan(self.source, self.target)
+        calls = []
+        real = import_code.atomic_write
+
+        def spy(path, data, mode=None):
+            calls.append((Path(path), mode))
+            return real(path, data, mode=mode)
+
+        with mock.patch.object(import_code, "atomic_write", spy):
+            import_code.apply(self.source, self.target, planned, "public")
+        self.assertEqual(len(calls), len(planned["selected"]) + 1)
+        self.assertEqual(calls[-1][0],
+                         self.target / import_code.MANIFEST_REL)
+        self.assertIn((self.target / "tools/tool.py", 0o644), calls)
+        self.assertTrue(import_code.check(self.target)["ok"])
+        self.assertEqual(list(self.target.rglob("*.tmp*")), [])
+
+    def test_apply_manifest_failure_keeps_old_manifest_and_check_detects(self):
+        planned = import_code.plan(self.source, self.target)
+        first = import_code.apply(self.source, self.target, planned, "public")
+        # source を進める
+        (self.source / "tools/tool.py").write_text("# v3\n")
+        git(self.source, "add", "tools/tool.py")
+        git(self.source, "commit", "-qm", "v3")
+        planned2 = import_code.plan(self.source, self.target)
+        self.assertEqual(planned2["updated"], ["tools/tool.py"])
+        real = import_code.atomic_write
+
+        def fail_on_manifest(path, data, mode=None):
+            if str(path).endswith("code-pin.json"):
+                raise OSError("disk full")
+            return real(path, data, mode=mode)
+
+        with mock.patch.object(import_code, "atomic_write",
+                               fail_on_manifest):
+            with self.assertRaises(OSError):
+                import_code.apply(self.source, self.target, planned2,
+                                  "public")
+        # manifest は旧 pin のまま（半端な上書きなし）。実ツリーとの差は
+        # --check が検出し、再実行で復旧できる。
+        manifest = json.loads(
+            (self.target / import_code.MANIFEST_REL).read_text())
+        self.assertEqual(manifest["commit"], first["commit"])
+        self.assertEqual((self.target / "tools/tool.py").read_text(),
+                         "# v3\n")
+        checked = import_code.check(self.target)
+        self.assertFalse(checked["ok"])
+        self.assertEqual(checked["modified"], ["tools/tool.py"])
+        self.assertEqual(list(self.target.rglob("*.tmp*")), [])
 
 
 if __name__ == "__main__":

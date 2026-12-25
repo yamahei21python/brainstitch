@@ -13,6 +13,8 @@ export default {
       // （REQUIRE_REQUEST_SIGNATURE=0 で無効化可）。
       requireSignature: env.REQUIRE_REQUEST_SIGNATURE !== "0",
       rateLimitPerMin: Number.parseInt(env.RATE_LIMIT_PER_MIN || "60", 10),
+      ipRateLimitPerMin: Number.parseInt(
+        env.IP_RATE_LIMIT_PER_MIN || "120", 10),
     });
     return handler(request);
   },
