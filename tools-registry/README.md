@@ -23,7 +23,18 @@ description: ツール導入レジストリの設計と使い方を確認する�
 ```bash
 python3 tools/verify_tools.py --repo .          # 存在と版だけ
 python3 tools/verify_tools.py --repo . --health # health_cmd も実行
+python3 tools/verify_tools.py --repo . --json   # 機械可読（時刻なし・決定論）
+python3 tools/verify_tools.py --repo . --agent MacMuse \
+  --write-status ~/hooks/state/tools-status.MacMuse.json  # status 成果物
+python3 tools/verify_tools.py --compare a.json b.json c.json  # 版不一致を検出
+python3 tools/verify_tools.py --repo . --strict-pins  # pin方針未達で exit 1
 ```
+
+- pin 方針: `scope: common` の adopted で `version: unpinned` は
+  `unpinned_reason` 必須。`scope: undecided` は `review_by`（YYYY-MM-DD）必須
+  （期限切れは issue）。詳細は PINNING.md。
+- verify 結果（実測スナップショット）は repo に書かない。ローカル status
+  ファイル（`--write-status`）に時刻付きで書き、`--compare` で突合する。
 
 ## TOOLS.md との関係
 各agentの TOOLS.md は「レジストリ参照＋agent固有メモ」だけを持つ。

@@ -33,17 +33,44 @@ description: tools-registry の版 pin 状況と未 pin の理由、verify 結�
 | bcalendar | candidate。実体未取り込み | 採用決定後に実体と版を記録 |
 | discarded-tools | not-adopted（導入しない） | 対象外 |
 
-## verify 結果を status に集約する案（未実装）
+## verify 結果を status に集約（実装済み 2026-12-26）
 
 現状 `registry.yaml` の `status` は採用判断（adopted / candidate /
 not-adopted 等）であり、導入状態は書かない設計（README 参照）。
 verify 結果（present / absent / version-ok / version-mismatch 等）は
 各 VM の実測であり、repo に書くと即座に嘘になる。
 
-集約するなら、repo ではなく各 agent のローカル状態ファイル
-（例: `~/workspace/tools-registry-status.json`）へ
-`verify_tools.py --json`（要実装）の出力を時刻付きで書き、
-heartbeat / status 表示がそれを読む形を提案する。
-repo 側に集約する場合は「宣言（registry）」と「実測スナップショット
-（agent 別・時刻付き・自動生成）」を別ファイルに分け、
-手編集禁止と明記すること。実装は別 Issue で判断する。
+そのため実測は repo 外のローカル status 成果物に時刻付きで書き、
+集めた status を突合する:
+
+```bash
+# 各 agent のVMで（秘密は含まれない）
+python3 tools/verify_tools.py --repo . --agent <agent> \
+  --write-status ~/hooks/state/tools-status.<agent>.json
+# 3人分を突合し、版不一致を検出（不一致があれば exit 1）
+python3 tools/verify_tools.py --compare \
+  tools-status.MacMuse.json tools-status.XMuse.json tools-status.OPPOMuse.json
+```
+
+- `--json`: 時刻なし・決定論の JSON（パイプ・テスト用）
+- `--write-status PATH`: `schema/agent/generated_at/tools/counts/pin_issues`
+  を持つ status JSON（mode 600・atomic）。`tools[]` は
+  `{name, scope, status, pin, state, version, detail}`
+- `--compare FILE...`: `{agents, tools:[{name, states, versions, mismatch}],
+  mismatches}` を出力。observed `version` が agent 間で割れる、または
+  `version-mismatch` の行を不一致として検出する
+- 実測スナップショットは repo に書かない（手編集禁止）
+
+### pin 方針の機械チェック
+
+`tools/verify_tools.py` が registry を読んで `pin_issues` を報告する
+（既定は報告のみ、`--strict-pins` で exit 1。基準日は `--today` で固定可）:
+
+- `scope: common` の `status: adopted` で `version: unpinned` は
+  **`unpinned_reason` 必須**（無ければ `unpinned-reason-missing`）
+- `scope: undecided` は **`review_by`（YYYY-MM-DD）必須**。
+  無ければ `undecided-deadline-missing`、日付不正は
+  `undecided-deadline-invalid`、期限切れは `undecided-expired`
+
+`unpinned_reason` / `review_by` は registry に追記済み（期限は仮置き、
+本人判断で更新可）。
