@@ -16,6 +16,7 @@ from brain_common import (  # noqa: E402
 )
 from hooks_config import check_hooks  # noqa: E402
 from scan_secrets import scan_repo  # noqa: E402
+from check_skill_duplicates import managed_report  # noqa: E402
 
 SOURCE_KINDS = {"statement", "email", "measurement", "document", "user_confirmation"}
 PII_CLASSES = {"none", "personal", "health", "finance", "relationship", "location"}
@@ -453,6 +454,17 @@ def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-age
         res.err(e)
     for e in license_errors(repo):
         res.err(e)
+    # managed_skills strict（#53）: 認可正本 config/brain.yaml がある
+    # instance でだけ、skill.yaml の managed=true（retired 除く）との
+    # 不一致を error にする。公開repo（brain.yaml 無し）は対象外。
+    if (repo / "config" / "brain.yaml").is_file():
+        managed = managed_report(repo)
+        if managed["only_in_skill_yaml"]:
+            res.err("managed_skills 未登録（skill.yaml managed=true）: "
+                    + ", ".join(managed["only_in_skill_yaml"]))
+        if managed["only_in_brain"]:
+            res.err("managed_skills 余分（skill.yaml managed=true でない/"
+                    "retired）: " + ", ".join(managed["only_in_brain"]))
     for e in scan_repo(repo):
         res.err(e)
     # hot 予算: build があれば実測、超過は警告のみ（block しない）

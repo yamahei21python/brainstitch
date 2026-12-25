@@ -60,6 +60,48 @@ class TestSkillsCanonical(unittest.TestCase):
             self.assertEqual(report["only_in_brain"], [])
             self.assertEqual(report["skill_yaml_managed_false"], ["c"])
 
+    def test_retired_managed_excluded_and_brain_leftover_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root / "config/brain.yaml",
+                   "managed_skills: [a, old]\n")
+            _write(root / "skills/a/skill.yaml",
+                   "name: a\nskill_improvement: {managed: true, status: active}\n")
+            _write(root / "skills/old/skill.yaml",
+                   "name: old\nskill_improvement: {managed: true, status: retired}\n")
+            report = csd.managed_report(root)
+            self.assertEqual(report["skill_yaml_managed_true"], ["a"])
+            self.assertEqual(report["skill_yaml_retired_managed_true"], ["old"])
+            self.assertEqual(report["only_in_skill_yaml"], [])
+            self.assertEqual(report["only_in_brain"], ["old"])
+
+    def test_identical_skill_licenses_allowed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root / "skills/a/LICENSE", "MIT\n")
+            _write(root / "skills/b/LICENSE", "MIT\n")
+            _write(root / "skills/a/SKILL.md", "x\n")
+            _write(root / "skills/b/SKILL.md", "y\n")
+            result = csd.check(root)
+            self.assertEqual(result["undeclared_duplicate_groups"], [])
+
+    def test_validate_strict_managed_only_with_brain_yaml(self):
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import validate as validate_mod
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root / "ownership.yaml", "writers: {}\n")
+            _write(root / "skills/b/skill.yaml",
+                   "name: b\nskill_improvement: {managed: true, status: active}\n")
+            # brain.yaml 無し（公開repo相当）は strict 対象外
+            res = validate_mod.validate_repo(root, repo_only=True)
+            self.assertFalse(any("managed_skills" in e for e in res.errors),
+                             res.errors)
+            _write(root / "config/brain.yaml", "managed_skills: []\n")
+            res = validate_mod.validate_repo(root, repo_only=True)
+            self.assertTrue(any("managed_skills 未登録" in e and "b" in e
+                                for e in res.errors), res.errors)
+
     def test_real_repo_measured_state(self):
         result = csd.check(REPO_ROOT)
         # 固定値ではなく実測との整合を検証する（instance では
@@ -87,23 +129,22 @@ class TestSkillsCanonical(unittest.TestCase):
                 "delegated_acceptance_verification",
                 "free_tier_quota_budgeting", "live_status_verification",
                 "local_transit_in_trip", "paste_ready_agent_handoff",
-                "resumable_save_design", "timetable_first_local_transit"])
+                "resumable_save_design"])
+            self.assertEqual(
+                result["managed"]["skill_yaml_retired_managed_true"],
+                ["timetable_first_local_transit"])
             self.assertEqual(csd.main(["--repo", str(REPO_ROOT)]), 0)
             self.assertEqual(
                 csd.main(["--repo", str(REPO_ROOT), "--strict-managed"]), 1)
         else:
             # instance: 認可リストは brain.yaml が正本。skill.yaml 表明が
             # 認可を超える分は報告のみ（勝手に認可を広げない）。
-            self.assertLessEqual(
-                set(result["managed"]["brain_managed"]),
-                set(result["managed"]["skill_yaml_managed_true"]))
-            # 未宣言重複は既知の2種のみ許容する:
-            # skills 内の同一LICENSE、削除候補 tools-dist/last30days
-            # との複製。それ以外の重複が増えたら回帰として落とす。
+            # strict 化済み: 認可リストと skill.yaml 表明（retired 除く）は一致
+            self.assertEqual(result["managed"]["only_in_skill_yaml"], [])
+            self.assertEqual(result["managed"]["only_in_brain"], [])
+            # 未宣言重複は削除候補 tools-dist/last30days との複製のみ許容。
+            # skills/*/LICENSE 同士は check 側で許容済み。
             for group in result["undeclared_duplicate_groups"]:
-                prefixes = {path.split("/")[0] for path in group}
-                if prefixes == {"skills"}:
-                    continue
                 self.assertTrue(
                     all(path.startswith("skills/")
                         or path.startswith("tools-dist/last30days/")

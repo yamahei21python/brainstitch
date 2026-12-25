@@ -8,6 +8,10 @@
 - managed の認可正本は config/brain.yaml の managed_skills（明示リスト）。
   skill.yaml の managed 表明は由来記録であり、不一致は報告のみ
   （--strict-managed で error）。勝手に認可を広げない。
+  status: retired の skill は認可対象外（managed_skills に残っていれば
+  only_in_brain として不一致になる）。validate は config/brain.yaml が
+  ある instance でだけこの strict 判定を error にする（公開repoは対象外）。
+- skills/*/LICENSE 同士のバイト同一は同一ライセンス文の複製として許容する。
 """
 from __future__ import annotations
 
@@ -75,6 +79,7 @@ def managed_report(repo: Path) -> dict:
                  or {}).get("managed_skills") or []
     yaml_true = []
     yaml_false = []
+    retired_true = []
     skills_root = repo / "skills"
     if skills_root.is_dir():
         for p in sorted(skills_root.glob("*/skill.yaml")):
@@ -85,14 +90,19 @@ def managed_report(repo: Path) -> dict:
             si = data.get("skill_improvement")
             if isinstance(si, dict) and "managed" in si:
                 values.append(si["managed"])
+            status = si.get("status") if isinstance(si, dict) else None
             if any(v is True for v in values):
-                yaml_true.append(p.parent.name)
+                if status == "retired":
+                    retired_true.append(p.parent.name)
+                else:
+                    yaml_true.append(p.parent.name)
             elif values:
                 yaml_false.append(p.parent.name)
     return {
         "brain_managed": sorted(brain),
         "skill_yaml_managed_true": sorted(yaml_true),
         "skill_yaml_managed_false": sorted(yaml_false),
+        "skill_yaml_retired_managed_true": sorted(retired_true),
         "only_in_skill_yaml": sorted(set(yaml_true) - set(brain)),
         "only_in_brain": sorted(set(brain) - set(yaml_true)),
     }
@@ -102,7 +112,15 @@ def check(repo: Path) -> dict:
     repo = Path(repo)
     declared = {frozenset(pair) for pair in DECLARED_PAIRS}
     groups = duplicate_groups(repo)
-    undeclared = [g for g in groups if frozenset(g) not in declared]
+
+    def _allowed(group):
+        if frozenset(group) in declared:
+            return True
+        # skills/*/LICENSE 同士の同一文はライセンス複製として許容
+        return all(len(Path(x).parts) == 3 and Path(x).parts[0] == "skills"
+                   and Path(x).name == "LICENSE" for x in group)
+
+    undeclared = [g for g in groups if not _allowed(g)]
     pair_status = []
     for canonical, generated in DECLARED_PAIRS:
         c, g = repo / canonical, repo / generated
