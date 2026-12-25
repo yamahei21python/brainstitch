@@ -13,10 +13,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import brain_git  # noqa: E402
 import link  # noqa: E402
 import night_sync  # noqa: E402
 import postprocess  # noqa: E402
@@ -292,6 +295,67 @@ class TestMemoryIngestPublish(unittest.TestCase):
         self.assertTrue(result["needs_agent"])
         self.assertTrue(result["do_not_overwrite_home"])
         self.assertNotIn(fake, str(result))
+
+
+class PullFfTokenHygieneTest(unittest.TestCase):
+    """fetch の token を URL・argv に載せず、失敗 detail もマスクする。"""
+
+    TOKEN = "ghs_secretTokenValue123"
+
+    def _app(self):
+        return SimpleNamespace(dry_run=False, token=lambda: self.TOKEN,
+                               repo_slug="owner/repo")
+
+    def test_fetch_uses_tokenless_url_and_env_header(self):
+        calls = []
+
+        def fake_git(repo, *args, check=False, env=None):
+            calls.append((args, env))
+            return SimpleNamespace(returncode=1, stderr="fatal: oops",
+                                   stdout="")
+
+        with mock.patch.object(night_sync, "GitHubApp",
+                               return_value=self._app()), \
+                mock.patch.object(night_sync, "git_run", fake_git):
+            result = night_sync.pull_ff(Path("/tmp/repo"), "TestAgent")
+        args, env = calls[0]
+        joined = " ".join(args)
+        self.assertNotIn(self.TOKEN, joined)
+        self.assertNotIn("x-access-token", joined)
+        self.assertEqual(args[:3], ("fetch", "-q",
+                                    "https://github.com/owner/repo.git"))
+        self.assertEqual(args[-1], "main")
+        # 認証は環境変数の http.extraHeader（basic）で渡る
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.extraHeader")
+        self.assertTrue(
+            env["GIT_CONFIG_VALUE_0"].startswith("AUTHORIZATION: basic "))
+        self.assertEqual(result["action"], "fetch-failed")
+
+    def test_fetch_failure_detail_masks_token_in_url(self):
+        stderr = (f"fatal: unable to access 'https://x-access-token:"
+                  f"{self.TOKEN}@github.com/owner/repo.git/': "
+                  f"Could not resolve host")
+
+        def fake_git(repo, *args, check=False, env=None):
+            return SimpleNamespace(returncode=1, stderr=stderr, stdout="")
+
+        with mock.patch.object(night_sync, "GitHubApp",
+                               return_value=self._app()), \
+                mock.patch.object(night_sync, "git_run", fake_git):
+            result = night_sync.pull_ff(Path("/tmp/repo"), "TestAgent")
+        self.assertNotIn(self.TOKEN, result["detail"])
+        self.assertNotIn("x-access-token", result["detail"])
+        self.assertIn("https://***@github.com/owner/repo.git/",
+                      result["detail"])
+
+    def test_mask_secrets_masks_url_credentials_and_explicit_values(self):
+        self.assertEqual(
+            brain_git.mask_secrets(
+                "https://x-access-token:"
+                + "abc@github.com/o/r.git"),
+            "https://***@github.com/o/r.git")
+        self.assertEqual(brain_git.mask_secrets("token abc here", ("abc",)),
+                         "token *** here")
 
 
 if __name__ == "__main__":
