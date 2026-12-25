@@ -402,12 +402,19 @@ def _resolve_venv(venv: Path | None, existing_env: dict[str, str],
     return home / DEFAULT_VENV_NAME
 
 
+def _expand_with_home(value: str, home: Path) -> Path:
+    value = str(value)
+    if value == "~" or value.startswith("~/"):
+        return home / value[2:] if value.startswith("~/") else home
+    return expand_path(value)
+
+
 def _remaining(steps: list[dict], row: dict, state_dir: Path,
-               agent: str) -> list[str]:
+               agent: str, home: Path) -> list[str]:
     remaining = []
     key_path = row.get("key_path")
     if key_path:
-        kp = expand_path(str(key_path))
+        kp = _expand_with_home(key_path, home)
         if not kp.is_file():
             remaining.append(
                 f"App 鍵を本人が配置: {kp}（秘密。provision は作成しない）")
@@ -490,7 +497,7 @@ def provision(repo: Path, agent: str, *, home: Path | None = None,
     return {
         "agent": agent, "repo": str(repo), "apply": apply,
         "home": str(home), "ok": ok, "steps": steps,
-        "remaining": _remaining(steps, row, state_dir, agent),
+        "remaining": _remaining(steps, row, state_dir, agent, home),
         "verify": verify_info,
     }
 
