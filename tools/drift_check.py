@@ -78,9 +78,11 @@ def check_origin(repo: Path, state: dict, now: float,
         state["last_fetch_epoch"] = now
         state["fetch_ok"] = r.returncode == 0
         fetched = True
-    if do_fetch and state.get("fetch_ok") is False:
-        return {"status": "unknown", "reason": "fetch-failed",
-                "fetched": fetched}
+    # fetch 失敗でも origin/main ref があれば照合する。private repo
+    # では認証なし fetch が常に失敗するが、auto_pull（App token）が
+    # 毎時 ref を更新するため、その ref での ahead/behind/dirty 判定は
+    # 有効。ref 自体が無い場合だけ下の ref-missing で unknown。
+    fetch_failed = bool(do_fetch and state.get("fetch_ok") is False)
     head = _git(repo, "rev-parse", "HEAD")
     remote = _git(repo, "rev-parse", "--verify", "-q", "origin/main")
     if head.returncode != 0 or remote.returncode != 0:
@@ -97,7 +99,8 @@ def check_origin(repo: Path, state: dict, now: float,
             "branch": branch or "(detached)",
             "head": head.stdout.strip()[:7],
             "origin_main": remote.stdout.strip()[:7],
-            "ahead": ahead, "behind": behind, "fetched": fetched}
+            "ahead": ahead, "behind": behind, "fetched": fetched,
+            "fetch_failed": fetch_failed}
 
 
 def check_dirty(repo: Path) -> dict:

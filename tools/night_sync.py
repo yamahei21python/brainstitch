@@ -101,6 +101,14 @@ def pull_ff(repo: Path, agent: str) -> dict:
         detail = mask_secrets((r.stderr or "").strip(), (tok,))[-300:]
         return {"action": "fetch-failed", "detail": detail}
     before = git_run(repo, "rev-parse", "HEAD").stdout.strip()
+    # dirty 時は pull しない（auto_pull と同じ安全条件。上書き禁止）。
+    from auto_pull import worktree_dirty
+    dirty = worktree_dirty(repo)
+    if dirty and dirty["tracked"]:
+        return {"action": "skip-dirty",
+                "detail": "未コミット変更あり、pull しない",
+                "dirty_paths": dirty["tracked"][:20],
+                "head": before[:7]}
     r = git_run(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
     if r.returncode != 0:
         return {"action": "not-ff", "detail": "ローカル分岐あり、手動確認",
@@ -340,7 +348,8 @@ def night_sync(repo: Path, home: Path, agent: str,
         bool(result["memory"].get("needs_agent")) or \
         bool(result["alignment"].get("needs_agent")) or \
         bool(result["skills"].get("needs_agent")) or \
-        result["pull"]["action"] in {"fetch-failed", "not-ff", "ahead"}
+        result["pull"]["action"] in {"fetch-failed", "not-ff", "ahead",
+                                     "skip-dirty"}
     return result
 
 

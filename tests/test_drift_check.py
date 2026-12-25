@@ -144,13 +144,26 @@ class DriftCheckTest(unittest.TestCase):
         self.assertEqual(self.kinds(out), ["origin-behind"])
         self.assertEqual(out["drift"][0]["behind"], 1)
 
-    def test_origin_unfetchable_is_unknown_silent(self) -> None:
+    def test_origin_unfetchable_uses_existing_ref(self) -> None:
+        # private repo では認証なし fetch が失敗するが、auto_pull が
+        # 更新した origin/main ref で照合する（fetch失敗=unknown に
+        # しない）。up-to-date なら無音、behind なら検知する。
         _git(self.repo, "remote", "set-url", "origin",
              str(Path(self._tmp.name) / "no-such-remote"))
         out = self.run_drift()
         self.assertEqual(out["drift"], [])
-        self.assertIn("origin:fetch-failed", out["unknown"])
         self.assertFalse(out["needs_agent"])
+        self.assertTrue(out["checks"]["origin"]["fetch_failed"])
+        # auto_pull 相当: ref だけ進んだ状態（behind）も検知する
+        seed = Path(self._tmp.name) / "seed"
+        (seed / "build" / f"MEMORY.{AGENT}.md").write_text(
+            "memory v2\n", encoding="utf-8")
+        _git(seed, "commit", "-qam", "advance")
+        _git(seed, "push", "-q", "origin", "main")
+        _git(self.repo, "fetch", "-q", str(self.origin),
+             "+refs/heads/main:refs/remotes/origin/main")
+        out2 = self.run_drift(now=NOW + 3600)
+        self.assertEqual(self.kinds(out2), ["origin-behind"])
 
     def test_same_signature_suppressed_then_renotified(self) -> None:
         (self.repo / "a.txt").write_text("a\n", encoding="utf-8")
