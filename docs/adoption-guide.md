@@ -10,7 +10,27 @@ wakeプロンプト本文・報告条件の正本は `config/hooks.yaml` で、�
 
 所要作業は下の 1〜7。終わったら 7 の形式で本人（と依頼元）へ報告する。
 
-## 0. 前提・変数
+## 0-a. 新規 VM は provision を1回実行（推奨）
+
+```bash
+cd "$REPO"
+python3 tools/provision_agent.py --repo "$REPO" --agent "$AGENT"   # plan（書込なし）
+python3 tools/provision_agent.py --repo "$REPO" --agent "$AGENT" --apply \
+  --calendar-repo <AI-activity-calendar の clone> \
+  [--with local-search,delegate-launch]
+```
+
+- 1回で揃うもの（冪等・再実行可）: venv＋requirements / `agent.env`（非秘密キーのみ・既存値は上書きしない）/ 配布 hook スクリプト10本（script_sync と同一範囲）/ hook 登録 JSON（`~/hooks/state/registration.<agent>.json`）/ コアファイル同期（content-sync・symlink）/ decisions 投影 timer（AI-activity-calendar の installer を呼ぶ）
+- 自動化しないもの（出力 `remaining` に出る）: App 鍵・token の配置（秘密は作成も出力もしない・存在チェックのみ）/ Muse の hook 登録（agent が `registration.<agent>.json` の `register: true` を適用）/ AI-activity-calendar の `config.json`（本人が配置）
+- 任意: `--with local-search`（install.sh。要ネットワーク・root）、`--with delegate-launch`（`~/bin/delegate_launch.py` へ配置）
+- 最後に `verify_adoption --full` 相当（core・timer 含む）を自動実行。出力は JSON（`steps` / `remaining` / `verify`）。`ok: false` は exit 1
+- 前提: `python3`・`git`・Linux の systemd（timer 用）。OS パッケージの導入と sudo はしない（無ければ手順を表示）
+- 秘密・個人設定・VM 固有値（OS ユーザー/実パス/proxy）は repo にも provision にも入れない（引数・`agent.env`・各 installer へ）
+
+## 0. 前提・変数（手動で行う場合）
+
+次の 1〜7 は provision が使う部品と同じ手順の手動版。provision を使った
+場合は `remaining` の項目（App 鍵・hook 登録・timer config）だけ対応する。
 
 自分の値を入れてから以降をコピペする。
 
@@ -123,12 +143,16 @@ curator は中央実行（`execution: central`）のためローカル登録し�
 ```bash
 "$PY" "$REPO/tools/hooks_config.py" --repo "$REPO" --check
 "$PY" "$REPO/tools/verify_adoption.py" --repo "$REPO" --agent "$AGENT" \
-  --env-file "$ENV_FILE" --hooks-dir "$HOOKS_DIR"
+  --env-file "$ENV_FILE" --hooks-dir "$HOOKS_DIR" \
+  [--check-core] [--check-timer]   # 両方なら --full
 ```
 
 - `verify_adoption.py` は agent.env 必須キー・権限、App ID と
   hosts.yaml の一致、配置スクリプトの hash 一致、生成物の正本一致を
   一括確認し、完了 / 未完了 / 理由で出す（秘密の値は出さない）。
+- `--check-core` はコアファイル（固定パス）の同期状態、`--check-timer` は
+  decisions 投影 timer（`ai-activity-project.timer`）も確認する。
+  `--full` で両方。provision_agent は実行後に同じ確認を自動で行う。
 - 「要手動確認」に出る hook 登録状態は `hooks.list` で目視確認する
   （local 5本 enabled・poll 正本どおり・curator 停止）。
   登録一覧 JSON を書き出せる環境では `--hooks-registry <path>` を付けると
