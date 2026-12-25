@@ -3,3 +3,4 @@ title: "Cron Creation Policy (Scheduled Jobs Without Wasting Agent Usage)"
 description: "Decide how a scheduled job should run before creating it (cron作成方針): deterministic work goes to a plain script or a Hook that wakes an agent only on exceptions, and an agent cron is reserved for work that needs judgment, content reading, browser actions or connector access on every run."
 category: "Coding and automation"
 include_in_prompt: true
+license: Apache-2.0

@@ -28,3 +28,4 @@ skill_improvement:
   run_id: sirun_ecff387ef3054112a896921baac6d3df
   history:
   - '2026-12-25 added bare-number readings after a bare 1.8 was offered as storage free or memory used, the user picked memory used, then corrected it to the memory ceiling, a third reading the choices had left out'
+license: Apache-2.0

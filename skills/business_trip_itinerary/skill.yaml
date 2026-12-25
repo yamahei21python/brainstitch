@@ -3,3 +3,4 @@ title: "Business Trip Itinerary"
 description: "Create or clean up Japanese domestic business-trip itineraries from flight, rail, bus, hotel and appointment details, with priority checks, tight-connection warnings, fallback plans and a final fare summary."
 category: "Travel and local plans"
 include_in_prompt: true
+license: Apache-2.0

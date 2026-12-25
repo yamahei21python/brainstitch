@@ -1,0 +1,34 @@
+version: 1
+# tools-dist 各コンポーネントの出所とライセンス（#64）。
+# tools/validate.py が tools-dist/ 直下の全ディレクトリについて
+# このファイルへの記載と license 欄の有無を検査する（欠落は error）。
+# 同梱しない外部依存（SearXNG / trafilatura 等）は NOTICE.md に記載する。
+components:
+  - path: agent-watch
+    license: Apache-2.0
+    origin: self
+    notes: "課題ボード登録・監視（agent-watch.py）"
+  - path: agy-deliver
+    license: Apache-2.0
+    origin: self
+    notes: "Antigravity 成果物の受領（MANIFEST＋sha256 検証）"
+  - path: connectors
+    license: Apache-2.0
+    origin: self
+    notes: "connector helper 配布物（example-agent 環境から取り込み。README.md）。外部サービスの鍵・実体は含まない"
+  - path: delegate-launch
+    license: Apache-2.0
+    origin: self
+    notes: "委任コマンドの起動・生存判定ランチャー（delegate_launch.py）"
+  - path: heal-watch
+    license: Apache-2.0
+    origin: self
+    notes: "heal 監視の補助スクリプト"
+  - path: hooks
+    license: Apache-2.0
+    origin: self
+    notes: "配布 hook スクリプト正本（agent_env_loader.sh / muse-brain-*.sh / snapshot.py）"
+  - path: local-search
+    license: Apache-2.0
+    origin: self
+    notes: "自前 wrapper・設定・unit のみ同梱。SearXNG(AGPL-3.0)・trafilatura(Apache-2.0) は install.sh が取得し非同梱（NOTICE.md）"

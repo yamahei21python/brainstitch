@@ -336,6 +336,69 @@ def validate_inbox(repo, res):
             res.err(f"{rel}: slug invalid (path traversal 拒否): {slug!r}")
 
 
+def license_errors(repo: Path) -> list[str]:
+    """全 skill と tools-dist コンポーネントにライセンス欄があるか（#64）。
+
+    - `skills/<name>/skill.yaml` に非空の `license` 必須
+    - `tools-dist/` 直下の各ディレクトリは `tools-dist/COMPONENTS.yaml` に
+      `path` と非空 `license` を記載必須（未記載・余剰 path も error）
+    """
+    errors: list[str] = []
+    repo = Path(repo)
+    skills = repo / "skills"
+    if skills.is_dir():
+        for d in sorted(p for p in skills.iterdir()
+                        if p.is_dir() and not p.name.startswith(".")):
+            sy = d / "skill.yaml"
+            if not sy.is_file():
+                errors.append(
+                    f"skills/{d.name}: skill.yaml が無い（license 欄必須）")
+                continue
+            try:
+                data = load_yaml(sy) or {}
+            except Exception as exc:  # noqa: BLE001
+                errors.append(
+                    f"skills/{d.name}/skill.yaml: parse error: {exc}")
+                continue
+            if not str(data.get("license") or "").strip():
+                errors.append(
+                    f"skills/{d.name}/skill.yaml: license 欄が無い")
+    td = repo / "tools-dist"
+    if td.is_dir():
+        names = sorted(p.name for p in td.iterdir()
+                       if p.is_dir() and not p.name.startswith("."))
+        manifest = td / "COMPONENTS.yaml"
+        if names and not manifest.is_file():
+            errors.append(
+                "tools-dist/COMPONENTS.yaml が無い（ライセンス台帳）")
+        elif manifest.is_file():
+            try:
+                comps = (load_yaml(manifest) or {}).get("components") or []
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"tools-dist/COMPONENTS.yaml: parse error: {exc}")
+                comps = []
+            seen = {}
+            for c in comps:
+                if not isinstance(c, dict) or not str(c.get("path") or "").strip():
+                    errors.append(
+                        "tools-dist/COMPONENTS.yaml: path 必須の行がある")
+                    continue
+                path = str(c["path"])
+                if not str(c.get("license") or "").strip():
+                    errors.append(
+                        f"tools-dist/COMPONENTS.yaml: {path} の license 欄が無い")
+                seen[path] = c
+            for n in names:
+                if n not in seen:
+                    errors.append(
+                        f"tools-dist/{n}: COMPONENTS.yaml に記載が無い")
+            for p in sorted(seen):
+                if p not in names:
+                    errors.append(
+                        f"tools-dist/COMPONENTS.yaml: {p} が実在しない")
+    return errors
+
+
 def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-agent") -> Result:
     res = Result()
     repo = Path(repo)
@@ -365,6 +428,8 @@ def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-age
     validate_inbox(repo, res)
     # hook定義の単一正本（config/hooks.yaml）と生成物の乖離検知
     for e in check_hooks(repo):
+        res.err(e)
+    for e in license_errors(repo):
         res.err(e)
     for e in scan_repo(repo):
         res.err(e)
