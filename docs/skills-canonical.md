@@ -41,7 +41,9 @@ description: skillsとtools-distの正本、managed定義の正を判断する�
    リストで fail-closed にすべきで、skill 自身の自己申告
    （skill.yaml）で認可を広げない。skill.yaml 側の
    `skill_improvement` は由来・測定の記録として残す。
-   検査は不一致を報告するが、既定では error にしない。
+   検査単体は不一致を報告するだけだが、validate が
+   `config/brain.yaml` のある instance でだけ不一致を error にする
+   （下記6）。
 4. **managed 表明の表記は `skill_improvement.managed` に統一**する
    （2026-12-26 読取箇所確認: 公開 `tools/check_skill_duplicates.py`、
    instance `tools/import_phase1.py` の2箇所のみで、どちらも
@@ -56,8 +58,16 @@ description: skillsとtools-distの正本、managed定義の正を判断する�
    （上流更新を取り込みやすくするため）。明記例:
    `skills/last30days/`、`skills/muse-xkit/`。
 
+6. **managed 不一致は instance の validate/CI で error**（2026-12-26）:
+   `tools/validate.py` が `config/brain.yaml` のある repo でだけ
+   `check_skill_duplicates.managed_report` の不一致
+   （未登録・余分）を error にする。CI（validate-pr）の validate
+   ステップでそのまま効く。公開repoは brain.yaml が無いため対象外
+   （認可リストを持たない）。`status: retired` の skill は認可対象外で、
+   `managed_skills` に残っていれば余分として error になる。
+   `skills/*/LICENSE` 同士のバイト同一はライセンス文複製として許容する。
+
 ## 判断待ち（止めたもの）
 
-- skill.yaml 側だけ managed=true の skill を instance 側
-  `managed_skills` に追加するかは instance 側の判断とし、
-  公開ツリーでは決めない。
+- なし（skill.yaml 側だけ managed=true の追加可否は instance 側で
+  判断し、2026-12-26 に未登録分を追加して strict 化した）。
