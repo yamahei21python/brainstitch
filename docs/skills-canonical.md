@@ -42,13 +42,22 @@ description: skillsとtools-distの正本、managed定義の正を判断する�
    （skill.yaml）で認可を広げない。skill.yaml 側の
    `skill_improvement` は由来・測定の記録として残す。
    検査は不一致を報告するが、既定では error にしない。
+4. **managed 表明の表記は `skill_improvement.managed` に統一**する
+   （2026-12-26 読取箇所確認: 公開 `tools/check_skill_duplicates.py`、
+   instance `tools/import_phase1.py` の2箇所のみで、どちらも
+   トップレベル `managed` と `skill_improvement.managed` を同義に読む。
+   他に読むコード無し）。トップレベル `managed: false` だった3本
+   （amazon_research / load_trim_checklist / yodobashi_purchase）は
+   `skill_improvement.managed: false` へ寄せた（意味は不変）。
+5. **LOCAL_NOTES 優先は全 skill 共通ルール**（2026-12-26）:
+   `skills/<skill>/LOCAL_NOTES.md` がある場合、そのローカルルールは
+   上流既定・`skill.yaml` の説明・`SKILL.md` より優先する。
+   ローカル差分は `SKILL.md` 本文を書き換えず `LOCAL_NOTES.md` に書く
+   （上流更新を取り込みやすくするため）。明記例:
+   `skills/last30days/`、`skills/muse-xkit/`。
 
 ## 判断待ち（止めたもの）
 
 - skill.yaml 側だけ managed=true の skill を instance 側
   `managed_skills` に追加するかは instance 側の判断とし、
   公開ツリーでは決めない。
-- トップレベル `managed: false`（3本）と
-  `skill_improvement.managed` の表記統一。意味は同じ「非 managed」
-  と読めるが、外部 job がどちらのキーを読むか未確認のため
-  機械的に書き換えない。確認できたら false 側を寄せる。

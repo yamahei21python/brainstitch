@@ -2,4 +2,5 @@ name: "yodobashi-purchase"
 title: "yodobashi-purchase"
 description: "Imported in Phase 1; metadata to be filled in."
 include_in_prompt: true
-managed: false
+skill_improvement:
+  managed: false
