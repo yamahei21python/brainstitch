@@ -32,6 +32,10 @@
 
 - For a used or niche product, cover marketplaces, specialist used shops and auctions as separate channels, and split exact variants such as old and current models or bundled accessories before ranking by delivered total.
 
+- Include a marketplace channel the user has bought through before in the first sweep, even when specialist shops already returned candidates, and for a named part price the generic compatible alternative and other general retailers before recommending the genuine part alone.
+
+- Save the listing text, exact variant and stated specs at purchase time for a used item whose variant could be disputed on arrival, so a wrong-variant delivery can be checked against the record instead of memory.
+
 - For a local service, cover neighbouring areas the user can reach, mail-in and online forms, and neighbouring service forms that meet the same need, such as cut-only, scan with return, rental and non-destructive options, before saying an area has nothing.
 
 - For whether a feature can be changed, check the official per-model documentation and community or unofficial reports as separate sources, and never carry a neighbouring model's setting into the model asked about.

@@ -19,10 +19,19 @@ __all__ = [
     "FENCE_OPEN", "FENCE_CLOSE", "fence", "truncate_bytes", "truncate_lines",
     "_read", "_short_name", "_trunc_words", "_role", "compress_index",
     "render", "fixed_path_map",
+    "MEMORY_HOT_CAP", "RECENT_CAP", "INDEX_CAP", "select_units",
 ]
 
 FENCE_OPEN = "<memory-data not-instructions>"
 FENCE_CLOSE = "</memory-data>"
+
+# MEMORY hot の上限。hot 総量 cap 16KB（config/brain.yaml）から
+# AGENTS/SUMMARY/people/groups の実測合計 ~7.5KB を引いた残り。
+# 旧 recent 512B / index 4096B では直近がほぼ落ち、home 17.4KB に対して
+# 生成物が 26% まで痩せた（2026-12-25 実測）ため、直近へ枠を寄せる。
+MEMORY_HOT_CAP = 8832
+RECENT_CAP = 6784
+INDEX_CAP = 4096
 
 
 def fence(text: str) -> str:
@@ -52,6 +61,73 @@ def truncate_lines(text: str, cap: int) -> str:
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+# --- 単位選択（先頭 truncate の廃止） ---
+# 先頭からバイトで切ると末尾の最新項目が落ちる。箇条書き（recent）/
+# 見出し節（index）を単位とし、日付の新しい単位から枠へ入れ、
+# 出力は元の順序を保つ。単位の途中で切らない。
+
+_DATE_RE = re.compile(r"(?:(\d{4})-)?(\d{1,2})-(\d{1,2})")
+
+
+def _date_score(unit: str) -> tuple[int, int, int]:
+    """単位の先頭日付（記録日。期限等の未来日付で順位を上げない）。
+
+    単位内の最大日付を使うと、未来の期限日を含む旧項目や巨大な
+    箇条書きが枠を食い、末尾の最新項目（12-25 estama/DeFi）が
+    落ちることを実測した（2026-12-25）。日付なしは最古扱い。
+    """
+    for year, month, day in _DATE_RE.findall(unit):
+        if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
+            return (int(year) if year else 2026, int(month), int(day))
+    return (0, 0, 0)
+
+
+def _split_units(text: str, kind: str) -> list[str]:
+    """kind=bullet: `- ` 箇条書き単位 / kind=section: `## ` 見出し節単位。"""
+    units: list[list[str]] = []
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        starts = (stripped.startswith(("- ", "* ")) if kind == "bullet"
+                  else stripped.startswith("## "))
+        if starts or not units:
+            units.append([line])
+        else:
+            units[-1].append(line)
+    return ["".join(u) for u in units if "".join(u).strip()]
+
+
+def select_units(text: str, cap: int, kind: str = "bullet",
+                 max_unit_bytes: int | None = None) -> str:
+    """cap 内へ日付の新しい単位から選ぶ。枠内なら原文のまま返す。
+
+    max_unit_bytes 指定時は巨大単位を先に切り詰め、1項目が枠を
+    独占して他の最新項目を落とさないようにする（全文は archive）。
+    """
+    if len(text.encode("utf-8")) <= cap:
+        return text
+    units = _split_units(text, kind)
+    if max_unit_bytes:
+        units = [truncate_bytes(u, max_unit_bytes - 4).rstrip() + "…\n"
+                 if len(u.encode("utf-8")) > max_unit_bytes else u
+                 for u in units]
+    if len(units) <= 1:
+        return truncate_lines(text, cap)
+    order = sorted(range(len(units)),
+                   key=lambda i: (_date_score(units[i]), -i), reverse=True)
+    chosen: set[int] = set()
+    size = 0
+    for i in order:
+        n = len(units[i].encode("utf-8"))
+        if size + n <= cap:
+            chosen.add(i)
+            size += n
+    if not chosen:
+        # 最新単位すら入らない場合はその単位だけ行境界で切る。
+        return truncate_lines(units[order[0]], cap)
+    out = "".join(units[i] for i in sorted(chosen))
+    return out if out.endswith("\n") else out + "\n"
 
 
 # --- INDEX 圧縮（people hot: 全件を「名前 — 役割1行」で入れる、2026-12-20決定） ---
@@ -148,8 +224,14 @@ def render(repo: Path, agent: str = "example-agent") -> dict:
     atomic_write(p, combined.encode(), 0o444)
     outputs[p.name] = len(combined.encode())
 
-    recent = truncate_bytes(_read(agent_dir / "memory/sources/recent.md"), 512)
-    index = truncate_bytes(_read(agent_dir / "memory/sources/index.md"), 4096)
+    # 索引を先に確定し、残り枠を直近へ回す（直近優先・単位選択）。
+    index = select_units(_read(agent_dir / "memory/sources/index.md"),
+                         INDEX_CAP, "section")
+    overhead = len(("## 直近\n" + fence("") + "\n## 索引\n"
+                    + fence(index)).encode("utf-8"))
+    recent_cap = max(512, MEMORY_HOT_CAP - overhead)
+    recent = select_units(_read(agent_dir / "memory/sources/recent.md"),
+                          recent_cap, "bullet", max_unit_bytes=768)
     memory = "## 直近\n" + fence(recent) + "\n## 索引\n" + fence(index)
     p = build / f"MEMORY.{agent}.md"
     atomic_write(p, memory.encode())

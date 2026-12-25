@@ -12,9 +12,13 @@
 
 - Treat a product or service name shared by two or more distinct products as ambiguous when the message does not say which one, even when the question is a full sentence. A comparison anchor in the question does not settle it, because the user may be comparing the other product against that anchor.
 
+- Treat a bare number with no unit or label as ambiguous between the quantities it could report. For a resource such as memory or storage, those readings include the amount used, the amount free, and the total capacity or ceiling, and each one calls for a different response.
+
 ## Ask one question before you answer
 
 - Ask which thing the user means before you answer and name the two or three candidates in the question so the user can pick one.
+
+- Make the candidates span the plausible kinds, not just the two readings you thought of first. When a third kind is plausible, name it too or leave room for another meaning, because a forced choice between two wrong readings makes the user pick one and then correct it.
 
 - Ask in the language the user used and keep the question to one short sentence plus the candidates.
 

@@ -44,7 +44,21 @@ import link as link_mod  # noqa: E402
 
 CORE_KEYS = ["agents_md", "memory_index", "user_md", "tools_md",
              "soul_md", "identity_md"]
-DIFF_ACTIONS = {"would-sync", "would-evacuate+sync", "skip-protected"}
+DIFF_ACTIONS = {"would-sync", "would-evacuate+sync", "skip-protected",
+                "skip-shrink-guard"}
+# memory_index は modes.yaml で enabled: false（自動 content-sync は
+# ingest 前の home 上書きで新規記憶を消しうるため有効化しない）。
+# 差分は core_diffs_no_wake に報告のみし、wake 条件には入れない
+# （恒常差分で毎晩起床するのを防ぐ。同期は agent の手動
+# ingest→render→write 経路）。
+WAKE_EXCLUDED_KEYS = {"memory_index"}
+
+
+def wake_diffs(rows: list[dict]) -> tuple[list[str], list[str]]:
+    """差分行を (wake 対象, 報告のみ) に分ける純関数。"""
+    diffs = [r["key"] for r in rows if r.get("action") in DIFF_ACTIONS]
+    return ([k for k in diffs if k not in WAKE_EXCLUDED_KEYS],
+            [k for k in diffs if k in WAKE_EXCLUDED_KEYS])
 HOOK_ID = "muse-brain-night-sync"
 STATE_NAME = "night-sync-state.json"
 LEGACY_SLOT_NAME = "last-slot"
@@ -171,8 +185,7 @@ def night_sync(repo: Path, home: Path, agent: str,
     rows = link_mod.content_sync(repo, home, agent, dry_run=True,
                                  enable=CORE_KEYS)
     result["core"] = rows
-    result["core_diffs"] = [r["key"] for r in rows
-                            if r.get("action") in DIFF_ACTIONS]
+    result["core_diffs"], result["core_diffs_no_wake"] = wake_diffs(rows)
     result["calendar"] = calendar_status(repo, home, agent, today=today)
     result["alignment"] = alignment_publish(
         repo, home, agent, result["pull"]["action"])
