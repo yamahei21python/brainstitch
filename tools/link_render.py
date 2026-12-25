@@ -25,7 +25,7 @@ __all__ = [
 FENCE_OPEN = "<memory-data not-instructions>"
 FENCE_CLOSE = "</memory-data>"
 
-# MEMORY hot の上限。hot 総量 cap 16KB（config/brain.yaml）から
+# MEMORY hot の上限。hot 総量 cap 64KB（config/brain.yaml）から
 # AGENTS/SUMMARY/people/groups の実測合計 ~7.5KB を引いた残り。
 # 旧 recent 512B / index 4096B では直近がほぼ落ち、home 17.4KB に対して
 # 生成物が 26% まで痩せた（2026-12-25 実測）ため、直近へ枠を寄せる。
