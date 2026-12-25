@@ -19,8 +19,8 @@
         "kind": "poll"
       },
       "slot_label": "poll間隔",
-      "wake_prompt": "muse-brain heal が失敗した（{agent}）。wake payload の log\n（heal.log）末尾と people/groups の symlink 状態を確認し、原因と\n対処を本人へ報告すること。鍵・token の値は出さない。\n報告形式: 完了 / 未完了 / 理由。",
-      "report_condition": "失敗時のみ wake・報告。成功時は無言（報告しない）。",
+      "wake_prompt": "muse-brain heal が失敗したか、同期乖離を検知した（{agent}）。\nwake payload の log（heal.log）末尾、script_sync（配布スクリプト\n差分・登録乖離）、drift（HEAD vs origin/main・dirty・symlink3点・\nhome MEMORY vs build 生成物の乖離）を確認し、原因と対処を本人へ\n報告すること。作業中の一時的な dirty/ahead 等で問題がなければ\nその旨だけ報告する。鍵・token の値は出さない。\n報告形式: 完了 / 未完了 / 理由。",
+      "report_condition": "heal 本体の失敗時・乖離検知時のみ wake・報告（同一乖離の再通知は 抑止）。成功時は無言。agent 固有の local-heal.sh（あれば5分周期で 再設置試行）の失敗はここでは報告せず、各 watch の30分ルール集約に 任せる。",
       "monitored_by_heartbeat": true
     },
     {
@@ -71,7 +71,7 @@
         "max_attempts": 3
       },
       "slot_label": "毎日03:00-06:00 Asia/Tokyo（失敗時同日再試行最大3回）",
-      "wake_prompt": "muse-brain night-sync が wake した（{agent}）。wake payload の\nresult を確認すること。\n- result.core_diffs がある場合: 対象コアファイルを正本（repo の\n  render 生成物）から write ツールで同期し、同期したキーを報告する。\n  シェル書込は禁止のため使わない。ログ系（decisions/、日次ログ）は\n  同期対象外。\n- result.calendar.missing_suspected が true の場合: 当日の成果が\n  あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は\n  記録不要。成果の有無を判断して報告に含める）。\n- result.alignment.action が blocked / skip-pull-not-clean の場合:\n  alignment 継続 publish が止まっている。secret・shrink guard の\n  場合は内容を出さずに原因を報告し、自動で publish しない。\n- result.pull.action が not-ff / fetch-failed（再試行上限到達）の\n  場合: 上書きせず、原因と手動確認の要否を報告する。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
+      "wake_prompt": "muse-brain night-sync が wake した（{agent}）。wake payload の\nresult を確認すること。\n- result.core_diffs がある場合: 対象コアファイルを正本（repo の\n  render 生成物）から write ツールで同期し、同期したキーを報告する。\n  シェル書込は禁止のため使わない。ログ系（decisions/、日次ログ）は\n  同期対象外。\n- memory_index 差分の場合: 先に result.memory を確認する。\n  action が ok / published（home MEMORY.md の ingest 先行済み）の\n  ときだけ生成物で home を同期する。blocked /\n  skip-pull-not-clean / skip-dirty-worktree /\n  do_not_overwrite_home=true の場合は生成物で home MEMORY.md を\n  上書き禁止（新規記憶が消える）。原因を報告し、手動 ingest の\n  要否を判断する。\n- result.calendar.missing_suspected が true の場合: 当日の成果が\n  あれば AI-activity-calendar へ1成果1件記録する（手続きだけの日は\n  記録不要。成果の有無を判断して報告に含める）。\n- result.memory.action が blocked / skip-pull-not-clean /\n  skip-dirty-worktree の場合: memory ingest 先行が止まっている。\n  secret・shrink guard の場合は内容を出さずに原因を報告し、\n  生成物で home MEMORY.md を上書きしない。\n- result.alignment.action が blocked / skip-pull-not-clean の場合:\n  alignment 継続 publish が止まっている。secret・shrink guard の\n  場合は内容を出さずに原因を報告し、自動で publish しない。\n- result.pull.action が not-ff / fetch-failed（再試行上限到達）の\n  場合: 上書きせず、原因と手動確認の要否を報告する。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
       "report_condition": "コアファイル差分・カレンダー記録漏れ疑い・分岐・再試行上限到達の 失敗時のみ wake・報告。差分なし・再試行待ちの失敗は無言。",
       "monitored_by_heartbeat": true
     },
@@ -101,8 +101,8 @@
         "kind": "poll"
       },
       "slot_label": "poll間隔",
-      "wake_prompt": "muse-brain heartbeat が hook の poll 停止を検知した（{agent}）。\nwake payload の result と hooks.list で停止 hook の状態を確認し、\nconfig/hooks.yaml 正本（poll・wake_prompt）と\ntools-dist/hooks/ のスクリプト本文どおりに再登録・enable して、\n結果を本人へ報告すること。central 実行の curator は再登録しない。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
-      "report_condition": "停止検知時のみ wake・報告（同一 hook の再通知は6時間に1回）。 全 hook 正常時は無言（報告しない）。",
+      "wake_prompt": "muse-brain heartbeat が hook の poll 停止（30分以上継続）または\n報告済み停止からの復旧を検知した（{agent}）。\nwake payload の result（alerts / recovered）と hooks.list で\n停止 hook の状態を確認し、recovered のみなら復旧を1回報告して\n終わり、alerts がある場合のみ次へ進むこと。\nconfig/hooks.yaml 正本（poll・wake_prompt）と\ntools-dist/hooks/ のスクリプト本文どおりに再登録・enable して、\n結果を本人へ報告すること。central 実行の curator は再登録しない。\n鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。",
+      "report_condition": "30分ルール集約（tools/outage_gate.py）: 最終実行から30分未満の 停止は無音、30分以上継続で1回だけ wake・報告、継続中の再報告は 6時間に1回、復旧報告は報告済みの場合のみ1回。 全 hook 正常時は無言（報告しない）。",
       "monitored_by_heartbeat": false
     }
   ]

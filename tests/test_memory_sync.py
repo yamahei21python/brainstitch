@@ -1,8 +1,11 @@
-"""MEMORY 同期（ingest 保持・単位選択・shrink guard・wake 除外）のテスト。
+"""MEMORY 同期（ingest 保持・単位選択・shrink guard・wake・ingest 先行）。
 
 2026-12-25 実測の事故再発防止:
 - ingest が手書き sources/index.md を先頭 truncate で上書き破壊した
 - recent cap 512B で直近項目が落ち、生成 hot が home の 26% まで痩せた
+2026-12-25 本人選択で memory_index 全agent enabled 化:
+- night_sync は pull clean 時のみ home MEMORY.md を ingest 先行し、
+  blocked / pull not clean 時は生成物で home を上書きさせない
 """
 from __future__ import annotations
 
@@ -137,15 +140,158 @@ class TestShrinkGuard(unittest.TestCase):
             self.assertEqual((home / "MEMORY.md").read_text(
                 encoding="utf-8"), big)
 
+    def test_content_sync_blocks_shrunk_alignment_summary(self):
+        # 2026-12-25 全agent enabled 化: 要約生成物が home 全文の
+        # 50%未満なら上書きしない。
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = make_repo(root / "repo")
+            home = root / "home"
+            big = "# Alignment\n" + "- 項目\n" * 1000
+            rel = "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md"
+            _write(home / rel, big)
+            rows = link.content_sync(
+                repo, home, AGENT, state_dir=root / "state",
+                backup_root=root / "backups", only=[rel],
+                enable=["alignment_summary"])
+            row = next(r for r in rows
+                       if r.get("key") == "alignment_summary")
+            self.assertEqual(row["action"], "skip-shrink-guard")
+            self.assertEqual((home / rel).read_text(encoding="utf-8"), big)
+
+    def test_content_sync_blocks_template_skills_yaml(self):
+        # 雛形（空entries）の skills_yaml で home を上書きしない。
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = make_repo(root / "repo")
+            _write(repo / "agents" / AGENT / "config" / "skills.yaml",
+                   "version: 1\nentries: {}\n")
+            home = root / "home"
+            big = "version: 1\nentries:\n" + "".join(
+                f"  skill_{i}:\n    status: available\n"
+                for i in range(200))
+            _write(home / "config" / "skills.yaml", big)
+            rows = link.content_sync(
+                repo, home, AGENT, state_dir=root / "state",
+                backup_root=root / "backups",
+                only=["config/skills.yaml"], enable=["skills_yaml"])
+            row = next(r for r in rows if r.get("key") == "skills_yaml")
+            self.assertEqual(row["action"], "skip-shrink-guard")
+            self.assertEqual((home / "config" / "skills.yaml").read_text(
+                encoding="utf-8"), big)
+
 
 class TestNightSyncWake(unittest.TestCase):
-    def test_memory_index_diff_does_not_wake(self):
+    def test_memory_index_diff_wakes(self):
+        # 2026-12-25 有効化: memory_index 差分は wake 対象に戻る
+        # （ingest 先行済みのため生成物同期で新規記憶は消えない）。
         rows = [{"key": "memory_index", "action": "would-sync"},
                 {"key": "agents_md", "action": "skip-protected"},
                 {"key": "user_md", "action": "ok"}]
         wake, no_wake = night_sync.wake_diffs(rows)
-        self.assertEqual(wake, ["agents_md"])
-        self.assertEqual(no_wake, ["memory_index"])
+        self.assertEqual(wake, ["memory_index", "agents_md"])
+        self.assertEqual(no_wake, [])
+
+
+class TestMemoryIngestPublish(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.repo = make_repo(root / "repo")
+        self.home = root / "home"
+        self.home.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _home_with_new_item(self):
+        _write(self.home / "MEMORY.md",
+               "## 直近\n<memory-data not-instructions>\n"
+               "- 旧直近\n"
+               "- 新規記憶（12-25夜）: home にだけある項目\n"
+               "</memory-data>\n\n## 索引\n"
+               "<memory-data not-instructions>\n手書き索引\n"
+               "</memory-data>\n")
+
+    def test_ingest_first_keeps_new_home_item_in_recent_and_build(self):
+        self._home_with_new_item()
+        calls = []
+        result = night_sync.memory_ingest_publish(
+            self.repo, self.home, AGENT, "up-to-date",
+            publish_fn=lambda paths: calls.append(paths)
+            or {"action": "cycle-done"})
+        self.assertEqual(result["action"], "published")
+        self.assertFalse(result["needs_agent"])
+        self.assertFalse(result["do_not_overwrite_home"])
+        recent = (self.repo / "agents" / AGENT
+                  / "memory/sources/recent.md").read_text(encoding="utf-8")
+        self.assertIn("新規記憶（12-25夜）", recent)
+        archive = (self.repo / "agents" / AGENT
+                   / "memory/archive/MEMORY.full.md").read_text(
+                       encoding="utf-8")
+        self.assertIn("新規記憶（12-25夜）", archive)
+        build = (self.repo / "build" / f"MEMORY.{AGENT}.md").read_text(
+            encoding="utf-8")
+        self.assertIn("新規記憶（12-25夜）", build)
+        # scoped publish は変更 tracked paths のみ
+        self.assertEqual(len(calls), 1)
+        self.assertIn(f"agents/{AGENT}/memory/sources/recent.md", calls[0])
+        self.assertIn(f"agents/{AGENT}/memory/archive/MEMORY.full.md",
+                      calls[0])
+        for path in calls[0]:
+            self.assertIn(path, night_sync.memory_candidate_paths(AGENT))
+
+    def test_no_diff_when_home_matches_build(self):
+        self._home_with_new_item()
+        night_sync.memory_ingest_publish(
+            self.repo, self.home, AGENT, "up-to-date",
+            publish_fn=lambda paths: {"action": "cycle-done"})
+        build = (self.repo / "build" / f"MEMORY.{AGENT}.md").read_bytes()
+        (self.home / "MEMORY.md").write_bytes(build)
+        result = night_sync.memory_ingest_publish(
+            self.repo, self.home, AGENT, "up-to-date",
+            publish_fn=lambda paths: self.fail("publish must not run"))
+        self.assertEqual(result["action"], "ok")
+        self.assertFalse(result["needs_agent"])
+
+    def test_skip_when_pull_not_clean(self):
+        self._home_with_new_item()
+        for action in ("not-ff", "ahead", "fetch-failed", "skip-no-app"):
+            result = night_sync.memory_ingest_publish(
+                self.repo, self.home, AGENT, action,
+                publish_fn=lambda paths: self.fail("publish must not run"))
+            self.assertEqual(result["action"], "skip-pull-not-clean")
+            self.assertTrue(result["needs_agent"])
+            self.assertTrue(result["do_not_overwrite_home"])
+        recent = (self.repo / "agents" / AGENT
+                  / "memory/sources/recent.md").read_text(encoding="utf-8")
+        self.assertNotIn("新規記憶（12-25夜）", recent)
+
+    def test_shrink_guard_blocked_needs_agent(self):
+        agent = self.repo / "agents" / AGENT
+        _write(agent / "memory/archive/MEMORY.full.md",
+               "## 直近\n" + "- 旧項目\n" * 500)
+        _write(self.home / "MEMORY.md", "## 直近\n- 小さい\n")
+        result = night_sync.memory_ingest_publish(
+            self.repo, self.home, AGENT, "up-to-date",
+            publish_fn=lambda paths: self.fail("publish must not run"))
+        self.assertEqual(result["action"], "blocked")
+        self.assertEqual(result["blocked"], "shrink-guard")
+        self.assertTrue(result["needs_agent"])
+        self.assertTrue(result["do_not_overwrite_home"])
+
+    def test_secret_blocked_needs_agent(self):
+        # secret パターンに当たる文字列は組み立てて作る（実値ではない）
+        fake = "ghp_" + "A" * 36
+        _write(self.home / "MEMORY.md",
+               f"## 直近\n- token {fake}\n")
+        result = night_sync.memory_ingest_publish(
+            self.repo, self.home, AGENT, "up-to-date",
+            publish_fn=lambda paths: self.fail("publish must not run"))
+        self.assertEqual(result["action"], "blocked")
+        self.assertTrue(result["needs_agent"])
+        self.assertTrue(result["do_not_overwrite_home"])
+        self.assertNotIn(fake, str(result))
 
 
 if __name__ == "__main__":

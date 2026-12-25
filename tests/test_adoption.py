@@ -132,6 +132,23 @@ class HooksCanonicalTest(unittest.TestCase):
             self.assertTrue(hook["report_condition"].strip())
             self.assertIn(hook["slot"]["kind"], hooks_config.SLOT_KINDS)
 
+    def test_all_hook_scripts_have_dry_run_guard(self):
+        # ガード欠落は dry_run でも実処理が走る（2026-12-25 curator
+        # が dry_run で起動し PR/Issue を作成）。全 script に必須。
+        hooks, errors = hooks_config.load_hooks(REPO_ROOT)
+        self.assertEqual(errors, [])
+        for hook in hooks:
+            text = (HOOKS_DIR / hook["script"]).read_text(
+                encoding="utf-8")
+            self.assertTrue(
+                hooks_config.has_dry_run_guard(text), hook["script"])
+        # 言及だけ・silent/exit 無しはガードとみなさない。
+        self.assertFalse(hooks_config.has_dry_run_guard(
+            'echo "$HATCH_HOOK_DRY_RUN"\n'))
+        self.assertFalse(hooks_config.has_dry_run_guard(
+            'if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then\n'
+            '  echo dry\nfi\n'))
+
     def test_night_sync_slot_is_daily_fixed(self):
         hooks, _ = hooks_config.load_hooks(REPO_ROOT)
         night = next(h for h in hooks if h["id"] == "muse-brain-night-sync")

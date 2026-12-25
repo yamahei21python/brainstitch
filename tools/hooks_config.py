@@ -7,7 +7,9 @@
   - tools-dist/hooks/registration.template.json（登録JSON雛形、全体生成）
 
 --check（既定）: 生成物が正本と一致するか、script ヘッダの poll 表記が
-正本と一致するかを検証し、乖離があれば列挙して exit 1。
+正本と一致するか、各 script に HATCH_HOOK_DRY_RUN ガード（dry run 時は
+silent で即終了）があるかを検証し、乖離があれば列挙して exit 1。
+ガード欠落は dry_run でも実処理が走る事故になる（2026-12-25 curator）。
 --write: 生成区間・登録JSON雛形を正本から再生成する（冪等）。
 --emit-registration [--agent <名>] [--out <path>]: 登録JSON雛形を出す
 （既定 stdout）。--agent 指定時は wake_prompt 内の {agent} を置換する。
@@ -40,6 +42,17 @@ README_BEGIN = "<!-- BEGIN GENERATED: hooks登録表 (config/hooks.yaml / tools/
 README_END = "<!-- END GENERATED: hooks登録表 -->"
 
 SCRIPT_POLL_RE = re.compile(r"poll=(\d+)秒")
+# dry run ガードの正規形: HATCH_HOOK_DRY_RUN=1 で silent 即終了する。
+# ${HATCH_HOOK_DRY_RUN:-0} 形（issue-watch）も許す。言及だけ・silent
+# 無し・exit 無しはガードとみなさない。
+DRY_RUN_GUARD_RE = re.compile(
+    r'if \[ "\$\{?HATCH_HOOK_DRY_RUN(?::-0)?\}?" = "1" \]; then\s*\n'
+    r'\s*silent "dry run:[^"\n]*"[^\n]*; exit 0')
+
+
+def has_dry_run_guard(text: str) -> bool:
+    """script 本文に dry run ガード（silent 即終了）があるか。"""
+    return DRY_RUN_GUARD_RE.search(text) is not None
 
 
 def _validate_slot(where: str, hid: str, slot: object) -> list[str]:
@@ -311,6 +324,10 @@ def check_hooks(repo: Path) -> list[str]:
             errors.append(
                 f"{rel}: ヘッダ poll={m.group(1)}秒 が正本 "
                 f"{h['poll_sec']}秒 と不一致")
+        if not has_dry_run_guard(text):
+            errors.append(
+                f"{rel}: HATCH_HOOK_DRY_RUN ガードが無い"
+                "（dry run 時に silent で即終了すること）")
     return errors
 
 

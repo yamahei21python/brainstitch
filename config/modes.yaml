@@ -13,20 +13,20 @@ modes:
 # AGENTS/SOUL/IDENTITY/TOOLS/USER/MEMORY は runtime が削除・rename を禁止し
 # symlink 化不可のため content-sync（repo 生成物を in-place 上書き書込）。
 # people/groups INDEX は symlink 可能で従来 heal。
-# enabled: false のパスは link.py content-sync --enable <key> 指定時のみ書込む。
+# enabled: true のパスは link.py content-sync --enable <key> 指定時のみ書込む。
 # AGENTS/MEMORY enabled化の可否: シェル書込禁止のため enabled でも
 # skip-protected になるだけ。night-sync 差分検知→agent wake 同期が正規経路。
 # 公開サンプルは example-agent の 1 エントリのみ。instance では自分の
 # agent 名でエントリを追加する。
 sync:
   example-agent:
-    agents_md: {method: content-sync, enabled: false}
+    agents_md: {method: content-sync, enabled: true}
     soul_md: {method: content-sync, enabled: true}
     identity_md: {method: content-sync, enabled: true}
     tools_md: {method: content-sync, enabled: true}
     user_md: {method: content-sync, enabled: true}
-    memory_index: {method: content-sync, enabled: false}
-    alignment_summary: {method: content-sync, enabled: false}
+    memory_index: {method: content-sync, enabled: true}
+    alignment_summary: {method: content-sync, enabled: true}
     people_index: {method: symlink, enabled: true}
     groups_index: {method: symlink, enabled: true}
-    skills_yaml: {method: content-sync, enabled: false}
+    skills_yaml: {method: content-sync, enabled: true}

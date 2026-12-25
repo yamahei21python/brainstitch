@@ -170,10 +170,15 @@ def _content_sync_entry_inner(repo, home, agent, entry, key, state,
                                  "method": "content-sync",
                                  "synced_at": now_utc_iso()}
         return {**row, "action": "ok"}
-    # shrink guard: 生成物が home MEMORY の半分未満なら書かない。
+    # shrink guard: 生成元が home の半分未満なら書かない。
     # render の枠不足等で痩せた生成物が home の直近を消す経路を止める
     # （archive 側の guard は postprocess.ingest 参照）。
-    if key == "memory_index" and fixed.is_file():
+    # 2026-12-25 本人指示で alignment_summary / skills_yaml も全agent
+    # enabled 化したため対象へ追加: alignment は要約生成物が home 全文
+    # より大幅に小さい、skills_yaml は雛形（空entries）の agent があり、
+    # 有効化直後の上書きで home を消す経路を止める。
+    if key in ("memory_index", "alignment_summary", "skills_yaml") \
+            and fixed.is_file():
         fixed_size = fixed.stat().st_size
         if fixed_size >= 1024 and len(src_bytes) < fixed_size * 0.5:
             row.update({"source_bytes": len(src_bytes),

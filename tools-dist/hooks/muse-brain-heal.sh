@@ -30,9 +30,74 @@ fi
 # heal は冪等。置換が無ければ何もしない。失敗時だけ wake。
 # content-sync対象のコアファイル書込は runtime 禁止のため skip-protected になる
 # （link.py が捕捉し全体は落とさない）。同期は agent の write ツールで行う。
-if "$PY" "$REPO/tools/link.py" heal --repo "$REPO" --agent "$AGENT" \
-     >> "$STATE/heal.log" 2>&1; then
-  silent "heal ok" '{}'
+_heal_ok=1
+"$PY" "$REPO/tools/link.py" heal --repo "$REPO" --agent "$AGENT" \
+  >> "$STATE/heal.log" 2>&1 || _heal_ok=0
+# heal前倒し（2026-12-25）: agent固有の再設置試行は
+# ~/hooks/scripts/local-heal.sh があれば5分周期でここからも呼ぶ
+# （例: 掲示板service/tunnelのrestart試行。throttleはlocal-heal側）。
+# 失敗してもここでは wake しない。報告は各watchの30分ルール集約
+# （tools/outage_gate.py）に任せ、発生・復旧の都度報告を避ける。
+# silent/wake は exit するため、必ずその前に呼ぶこと。
+_local_heal="$HOME/hooks/scripts/local-heal.sh"
+if [ -x "$_local_heal" ]; then
+  bash "$_local_heal" >> "$STATE/heal.log" 2>&1 || true
+fi
+# 同期自動化（2026-12-25）: 配布スクリプトの hash 照合・原子配置と
+# hook登録整合チェック。差分配置・登録乖離・正本異常の時だけ wake する
+# （乖離・異常は同一内容の再通知を signature で抑止）。配置物の自己置換は
+# 原子 rename のため実行中プロセスに影響せず次回 poll から効く。
+_sync_sh="$(dirname "$0")/muse-brain-script-sync.sh"
+[ -f "$_sync_sh" ] || _sync_sh="$HOME/hooks/scripts/muse-brain-script-sync.sh"
+[ -f "$_sync_sh" ] || _sync_sh="$REPO/tools-dist/hooks/muse-brain-script-sync.sh"
+_sync_json="$STATE/script-sync.json"
+if [ -f "$_sync_sh" ]; then
+  bash "$_sync_sh" > "$_sync_json" 2>> "$STATE/heal.log" || true
 else
-  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\"}"
+  echo '{"scripts":{"synced":[],"errors":["muse-brain-script-sync.sh が無い"]},"registration":{"ok":false,"diffs":[]}}' > "$_sync_json"
+fi
+_sync_wake="$("$PY" - "$_sync_json" "$STATE/script-sync.signature" <<'PYEOF'
+import hashlib, json, sys
+from pathlib import Path
+try:
+    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except Exception:
+    data = {"scripts": {"errors": ["script-sync JSON 解析失敗"]},
+            "registration": {"ok": False, "diffs": []}}
+synced = data.get("scripts", {}).get("synced") or []
+problems = (data.get("scripts", {}).get("errors") or []) + \
+    (data.get("registration", {}).get("diffs") or [])
+sig = hashlib.sha256("\n".join(sorted(problems)).encode()).hexdigest()
+sig_path = Path(sys.argv[2])
+prev = sig_path.read_text(encoding="utf-8").strip() if sig_path.exists() else ""
+sig_path.write_text(sig + "\n", encoding="utf-8")
+if synced or (problems and sig != prev):
+    print(json.dumps({"synced": synced, "problems": problems},
+                     ensure_ascii=False))
+PYEOF
+)"
+# 乖離検知（2026-12-25）: HEAD vs origin/main・dirty・symlink3点・
+# home MEMORY vs build 生成物を照合する（配布スクリプト hash は上記
+# script-sync の担当で重複検査しない）。乖離時のみ wake し、同一
+# signature の再通知は drift_check.py 側で抑止する（既定6時間）。
+_drift_sh="$(dirname "$0")/muse-brain-drift-check.sh"
+[ -f "$_drift_sh" ] || _drift_sh="$HOME/hooks/scripts/muse-brain-drift-check.sh"
+[ -f "$_drift_sh" ] || _drift_sh="$REPO/tools-dist/hooks/muse-brain-drift-check.sh"
+_drift_json="$STATE/drift-check.json"
+if [ -f "$_drift_sh" ]; then
+  bash "$_drift_sh" > "$_drift_json" 2>> "$STATE/heal.log" || true
+else
+  echo '{"needs_agent": false, "drift": [], "unknown": ["drift-check.sh が無い"]}' > "$_drift_json"
+fi
+_drift_wake=""
+if grep -q '"needs_agent": true' "$_drift_json"; then
+  _drift_wake="$(cat "$_drift_json")"
+fi
+if [ "$_heal_ok" = "0" ]; then
+  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\", \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
+elif [ -n "$_sync_wake" ] || [ -n "$_drift_wake" ]; then
+  wake "muse-brain 同期乖離（script-sync/drift-check）" \
+    "{\"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
+else
+  silent "heal ok" '{}'
 fi
