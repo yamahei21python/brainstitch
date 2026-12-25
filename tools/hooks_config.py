@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from brain_common import load_yaml  # noqa: E402
+from brain_common import atomic_write, load_yaml  # noqa: E402
 
 CONFIG_REL = "config/hooks.yaml"
 HEARTBEAT_REL = "tools/heartbeat.py"
@@ -331,6 +331,13 @@ def check_hooks(repo: Path) -> list[str]:
     return errors
 
 
+def _write_text_atomic(path: Path, text: str) -> None:
+    """生成物は atomic_write で置換（途中クラッシュで半端な書込を残さない）。"""
+    path = Path(path)
+    mode = path.stat().st_mode & 0o777 if path.is_file() else None
+    atomic_write(path, text.encode("utf-8"), mode)
+
+
 def write_hooks(repo: Path) -> list[str]:
     """生成区間を再生成する。変更した相対パス一覧を返す。"""
     repo = Path(repo)
@@ -345,14 +352,13 @@ def write_hooks(repo: Path) -> list[str]:
         if err:
             raise ValueError(err)
         if replaced != text:
-            path.write_text(replaced, encoding="utf-8")
+            _write_text_atomic(path, replaced)
             changed.append(rel)
     reg_path = repo / REGISTRATION_REL
     rendered = render_registration(hooks)
     if not reg_path.is_file() \
             or reg_path.read_text(encoding="utf-8") != rendered:
-        reg_path.parent.mkdir(parents=True, exist_ok=True)
-        reg_path.write_text(rendered, encoding="utf-8")
+        _write_text_atomic(reg_path, rendered)
         changed.append(REGISTRATION_REL)
     return changed
 
@@ -380,7 +386,7 @@ def main(argv=None) -> int:
             return 1
         rendered = render_registration(hooks, args.agent)
         if args.out:
-            Path(args.out).write_text(rendered, encoding="utf-8")
+            _write_text_atomic(Path(args.out), rendered)
             print(f"hooks_config: wrote {args.out}")
         else:
             sys.stdout.write(rendered)
