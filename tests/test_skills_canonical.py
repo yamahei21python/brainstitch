@@ -118,7 +118,7 @@ class TestSkillsCanonical(unittest.TestCase):
         is_instance = (REPO_ROOT / "config" / "brain.yaml").is_file()
         if not is_instance:
             # 公開repoの実測固定値（回帰検出用）
-            self.assertEqual(result["skills_count"], 25)
+            self.assertEqual(result["skills_count"], 26)
             self.assertEqual(result["tools_dist_skills"], [])
             self.assertEqual(result["undeclared_duplicate_groups"], [])
             # config/brain.yaml が無いため認可リストは空。skill.yaml 側の
@@ -129,7 +129,7 @@ class TestSkillsCanonical(unittest.TestCase):
                 "delegated_acceptance_verification",
                 "free_tier_quota_budgeting", "live_status_verification",
                 "local_transit_in_trip", "paste_ready_agent_handoff",
-                "resumable_save_design"])
+                "peer_agent_channel_coverage", "resumable_save_design"])
             self.assertEqual(
                 result["managed"]["skill_yaml_retired_managed_true"],
                 ["timetable_first_local_transit"])
