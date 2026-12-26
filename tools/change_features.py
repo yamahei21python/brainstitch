@@ -20,9 +20,12 @@ FEATURES = (
 _ENV_KEY = "MUSE_BRAIN_CHANGE_FEATURES"
 
 
-def parse_features(raw: str | None) -> frozenset[str]:
-    """カンマ区切りの機能名を正規化。未知の値は落とす。"""
-    if not raw:
+def parse_features(raw) -> frozenset[str]:
+    """カンマ区切りの機能名を正規化。未知の値・非文字列は無視する。
+
+    名前は小文字・完全一致のみ（大文字や空白違いは無効）。
+    """
+    if not isinstance(raw, str) or not raw:
         return frozenset()
     wanted = {part.strip() for part in raw.split(",") if part.strip()}
     return frozenset(name for name in wanted if name in FEATURES)
@@ -40,7 +43,7 @@ def enabled(name: str, env: dict | None = None) -> bool:
     return name in enabled_features(env)
 
 
-def disabled_report(env: dict | None = None) -> dict[str, bool]:
-    """全機能の有効/無効を返す（状態表示・テスト用）。"""
+def feature_report(env: dict | None = None) -> dict[str, bool]:
+    """全機能の有効/無効（True=有効）を返す（状態表示・テスト用）。"""
     active = enabled_features(env)
     return {name: name in active for name in FEATURES}

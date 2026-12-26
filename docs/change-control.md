@@ -89,22 +89,35 @@ publish 失敗時の戻し方（段階別）:
 - TTL / 自動 rollback
 - runtime adapter（cron/hook の read-only 比較から）
 
-### Phase 2 土台（未配線・既定 off）
+## Phase 2 土台（未配線・既定 off）
 
 Phase 1 の実行経路・契約は変えず、後から小さく配線できるよう独立
-モジュールだけ先に置いた。有効化は `MUSE_BRAIN_CHANGE_FEATURES`
-（カンマ区切り）でのみ行い、既定は全 off。未知の名前は無視する。
+モジュールだけ先に置いた。Phase 1 モジュール（publish_guard /
+sync_daemon / repo_sync / brainctl / change_policy / change_status）は
+これらを import しない（契約テストで固定）。有効化は環境変数
+`MUSE_BRAIN_CHANGE_FEATURES`（カンマ区切り、小文字完全一致）でのみ
+行い、既定は全 off。未知の名前は無視する。この環境変数は agent.env
+の自動読込対象（`AUTO_ENV_KEYS`）には含めない。
 
 - `tools/change_features.py`: feature flag（`create_entry` /
   `section_digest` / `ttl_rollback` / `runtime_adapter`）
 - `tools/phase2/create.py`: `change create` 入力検証（必須分類・未知
-  フィールド拒否・既存 policy 再適用）
+  フィールド拒否・既存 policy 再適用・paths は文字列配列必須・
+  ttl/expires_at 形式検証）。`note` / `ttl` / `expires_at` は
+  Phase 1 の commit trailer には出ないので、配線時は change state /
+  desired 側へ渡す
 - `tools/phase2/sections.py`: Markdown セクション digest と 3-way
-  競合検出（fenced code block 内の `#` は見出しにしない）
-- `tools/phase2/ttl.py`: TTL（`12h` / `7d` / `30m`）と `expires_at`
-  の期限判定。不正 TTL は fail-closed
+  競合検出。見出し階層は (level, title) スタック、同名見出しは
+  出現順 `[#2]` で一意化、fenced code block は CommonMark 準拠の
+  同種・同長以上で閉じる。親本文と子見出しは別キー
+- `tools/phase2/ttl.py`: TTL（`12h` / `7d` / `30m`、上限 3650d）と
+  `expires_at` の期限判定。キー存在時の不正値（空・0・過大・型違い）
+  （キー存在で値 None を含む）と created_at 欠落は fail-closed
+  （`TtlError`）。`create.py` は `PolicyError` に変換して返す
 - `tools/phase2/runtime.py`: 期待エントリと実測エントリの read-only
-  差分（missing / changed / extra）。書き換えはしない
+  差分（missing / changed / extra / duplicates / invalid）。key 欠落・
+  重複・型不一致（dict/list 内の True と 1 等も再帰的に厳密比較）も
+  差分として報告。書き換えはしない
 
 配線予定: `create` は brainctl 入口、`sections` は publish 前の競合
 事前判定、`ttl` は publish_guard の自動 rollback 判定、`runtime` は
