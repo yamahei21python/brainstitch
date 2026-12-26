@@ -78,19 +78,29 @@ HOOK_ID = "muse-brain-night-sync"
 STATE_NAME = "night-sync-state.json"
 LEGACY_SLOT_NAME = "last-slot"
 # 再試行で直る可能性がある失敗（slot を消費しない）。
-RETRYABLE_PULL_ACTIONS = {"fetch-failed"}
+# deploy-dirty は手動編集が解消されたら当日再挑戦できるよう含める。
+RETRYABLE_PULL_ACTIONS = {"fetch-failed", "deploy-dirty"}
 # hooks.yaml が読めない場合の既定（正本と同値。読めたら正本が勝つ）。
 DEFAULT_SLOT = {"kind": "daily_fixed", "timezone": "Asia/Tokyo",
                 "window_start": "03:00", "window_end": "06:00",
                 "retry_min_interval_sec": 2700, "max_attempts": 3}
 
 
-def pull_ff(repo: Path, agent: str) -> dict:
-    """App token で fetch し fast-forward のみ pull。失敗は報告のみ。
+def pull_ff(repo: Path, agent: str, deploy: bool | None = None) -> dict:
+    """App token で fetch し pull。deploy clone は origin/main へ追従する。
 
     token は URL・argv に載せず環境変数（http.extraHeader）で渡す。
     失敗 detail は URL 認証情報と token 値を mask_secrets で伏せる。
+    deploy clone（受信用）はローカル編集を持たない前提。dirty なら上書き
+    せず停止し、ahead/分岐は reset --hard で回復する。authoring clone は
+    従来どおり fast-forward のみ（dirty/ahead は受信を止めない別 clone が望ましい）。
     """
+    from repo_paths import dirty_paths, is_deploy_clone
+    if deploy is None:
+        deploy = is_deploy_clone(repo)
+    if deploy and dirty_paths(repo):
+        return {"action": "deploy-dirty",
+                "detail": "deploy clone にローカル編集あり、上書きせず停止"}
     app = GitHubApp(agent)
     if app.dry_run:
         return {"action": "skip-no-app", "detail": "鍵/App設定なし"}
@@ -101,6 +111,14 @@ def pull_ff(repo: Path, agent: str) -> dict:
         detail = mask_secrets((r.stderr or "").strip(), (tok,))[-300:]
         return {"action": "fetch-failed", "detail": detail}
     before = git_run(repo, "rev-parse", "HEAD").stdout.strip()
+    if deploy:
+        r = git_run(repo, "reset", "-q", "--hard", "FETCH_HEAD")
+        if r.returncode != 0:
+            detail = mask_secrets((r.stderr or "").strip(), (tok,))[-300:]
+            return {"action": "fetch-failed", "detail": detail}
+        after = git_run(repo, "rev-parse", "HEAD").stdout.strip()
+        return {"action": "reset-deploy" if after != before else "up-to-date",
+                "head": after[:7]}
     # dirty 時は pull しない（auto_pull と同じ安全条件。上書き禁止）。
     from auto_pull import worktree_dirty
     dirty = worktree_dirty(repo)
@@ -323,6 +341,10 @@ def night_sync(repo: Path, home: Path, agent: str,
     """1回分の同期処理（スロット判定なし）。差分検知まで行う。"""
     result: dict = {"agent": agent}
     result["pull"] = pull_ff(repo, agent) if do_pull else {"action": "skipped"}
+    if result["pull"].get("action") == "deploy-dirty":
+        result["needs_agent"] = True
+        result["core_diffs"] = []
+        return result
     # ingest → render → core diff 検知の順序（home 新規記憶を先に取り込む）
     result["memory"] = memory_ingest_publish(
         repo, home, agent, result["pull"]["action"])
@@ -528,8 +550,10 @@ def run_with_slot(repo: Path, home: Path, agent: str, state_dir: Path,
             "exhausted": final,
         })
         # 再試行待ちの間は wake しない（毎poll起床を防ぐ）。
+        # ただし deploy-dirty は人手の解消が必要なので即 wake する。
         result["needs_agent"] = bool(final) or bool(result["core_diffs"]) \
-            or result["calendar"]["missing_suspected"]
+            or result["calendar"]["missing_suspected"] \
+            or pull_action == "deploy-dirty"
         result["retry_pending"] = not final
         result["action"] = "failed" if final else "retry-pending"
         return result

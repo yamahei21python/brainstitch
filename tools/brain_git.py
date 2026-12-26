@@ -13,6 +13,17 @@ from pathlib import Path
 
 # URL 内の認証情報（https://user:pass@host 形式）を伏せる
 _CRED_URL = re.compile(r"(https?://)[^/@\s]+@")
+# git 子プロセスへ渡さない機密 env（agent.env 自動読込みで os.environ に
+# 載った admin token が hooks/子プロセスへ漏れないようにする）。
+_SECRET_CHILD_ENV = frozenset({"MUSE_BRAIN_ADMIN_TOKEN", "MUSE_BRAIN_TOKEN"})
+
+
+def child_git_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """git 子プロセス用 env（機密キーを除く）。"""
+    env = dict(os.environ if base_env is None else base_env)
+    for key in _SECRET_CHILD_ENV:
+        env.pop(key, None)
+    return env
 
 
 def mask_secrets(text: str, secrets: tuple[str, ...] | list[str] = ()) -> str:
@@ -37,7 +48,7 @@ def git_auth_env(token: str,
     git の仕組み。`http.extraHeader` に Authorization: basic を足すので、
     remote URL は token 無しのまま fetch/push でき、ps の引数にも現れない。
     """
-    env = dict(os.environ if base_env is None else base_env)
+    env = child_git_env(base_env)
     try:
         count = int(env.get("GIT_CONFIG_COUNT", "0") or "0")
     except ValueError:
@@ -52,7 +63,8 @@ def git_auth_env(token: str,
 def git_run(repo: Path, *args: str, check: bool = False,
             env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(repo), *args],
-                          capture_output=True, text=True, check=check, env=env)
+                          capture_output=True, text=True, check=check,
+                          env=child_git_env(env))
 
 
 def git_stdout(repo: Path, *args: str) -> str | None:

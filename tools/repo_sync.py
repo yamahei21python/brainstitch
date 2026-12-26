@@ -16,6 +16,8 @@ from brain_git import (  # noqa: E402
     git_auth_env, git_run, github_https_url, mask_secrets,
 )
 from github_app import GitHubApp, app_name_for  # noqa: E402
+import change_policy  # noqa: E402
+import publish_guard  # noqa: E402
 
 __all__ = ["lane_for_paths", "branch_name", "squash_message", "publish",
            "merge_review_pr", "reconcile", "is_merged",
@@ -27,14 +29,27 @@ def branch_name(lane: str, agent: str, ulid: str | None = None) -> str:
 
 
 def squash_message(commits: list[dict]) -> str:
-    """バッチ内各 commit の Writer/Agent trailer を集約保持する（FR-7）。"""
+    """バッチ内各 commit の Writer/Agent trailer を集約保持する（FR-7）。
+
+    Muse-*（変更制御 trailer）も集約する。squash merge で commit が
+    1つに潰れても申告が消えないよう、一意値を末尾に並べる。
+    """
     lines = [f"muse-brain sync batch ({len(commits)} commits)", ""]
+    trailers: dict[str, list[str]] = {}
     for c in commits:
         lines.append(f"- {c.get('subject', '')}")
         if c.get("writer"):
             lines.append(f"  Writer: {c['writer']}")
         if c.get("agent"):
             lines.append(f"  Agent: {c['agent']}")
+        for key, value in (c.get("trailers") or {}).items():
+            bucket = trailers.setdefault(key, [])
+            if value not in bucket:
+                bucket.append(value)
+    if trailers:
+        lines.append("")
+        for key in sorted(trailers):
+            lines.append(f"{key}: {', '.join(trailers[key])}")
     return "\n".join(lines)
 
 
@@ -129,8 +144,11 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
             app: GitHubApp, dry_run: bool = False) -> dict:
     """commit 列を一時ブランチへ push し PR を作る。
 
-    commits: [{sha, subject, writer, agent, paths}]。sync は集約、review は1件想定。
-    dry_run / App dry-run では push・PR 作成を行わず計画を返す。
+    commits: [{sha, subject, writer, agent, paths, trailers?}]。sync は集約、
+    review は1件想定。dry_run は「明示指定時のみ」。認証不足の App で
+    dry_run=False のまま呼ばれた場合は fail-closed で例外にする
+    （暗黙 dry-run へ落ちてローカル commit だけ残る事故の防止）。
+    push / PR / merge は remote 実在を確認できたときだけ成功扱い。
     """
     branch = branch_name(lane, agent)
     head_sha = commits[-1]["sha"] if commits else None
@@ -146,17 +164,51 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
     gate = _gate_for_paths(repo, gate_paths, head_sha)
     plan = {"branch": branch, "lane": lane, "head_sha": head_sha,
             "commits": [c["sha"] for c in commits],
-            "squash_message": squash_message(commits), "dry_run": dry_run or app.dry_run,
-            "gate": gate, "gate_paths": gate_paths,
-            "gate_diff_known": diff_paths is not None}
-    if plan["dry_run"]:
+            "squash_message": squash_message(commits),
+            "dry_run": bool(dry_run), "gate": gate,
+            "gate_paths": gate_paths,
+            "gate_diff_known": diff_paths is not None,
+            "stage": "LOCAL_COMMIT_READY"}
+    if dry_run:
         return plan
+    if app.dry_run:
+        # 明示 dry-run ではないのに App が dry-run = 認証不足。止める。
+        try:
+            publish_guard.require_real_app(app)
+        except publish_guard.PublishError as exc:
+            exc.stage = exc.stage or "LOCAL_COMMIT_READY"
+            exc.branch = exc.branch or branch
+            raise
+    # 失敗段階を追跡する（push前=LOCAL_COMMIT_READY / push後=PUSHED /
+    # PR作成後=PR_CREATED / merge試行後=MERGED）。上位はこの段階で
+    # 巻き戻し可否を決める。
+    stage_box = ["LOCAL_COMMIT_READY"]
+
+    def _annotate(exc, stage=None):
+        exc.stage = getattr(exc, "stage", None) or stage or stage_box[0]
+        exc.branch = getattr(exc, "branch", None) or branch
+        if getattr(exc, "pr", None) is None and plan.get("pr"):
+            exc.pr = plan["pr"]
+        return exc
+
+    def _guard(code: str, fn, stage: str | None = None):
+        try:
+            return fn()
+        except publish_guard.PublishError as exc:
+            raise _annotate(exc, stage)
+        except Exception as exc:
+            err = publish_guard.PublishError(f"{code}: {exc}", code=code)
+            raise _annotate(err, stage) from exc
+
     # origin は token 無し URL のことがあるため、token 無し URL＋認証は
     # 環境変数（http.extraHeader）で渡して push する。token は URL・argv・
     # plan・ログ・例外に出さない（_git がマスクする）。
-    token = app.token()
+    token = _guard("TOKEN_MISSING", lambda: app.token)
     if not token or not app.repo_slug:
-        raise RuntimeError("publish: App token or repo_slug unavailable")
+        err = publish_guard.PublishError(
+            "publish: App token or repo_slug unavailable", code="TOKEN_MISSING",
+            stage="LOCAL_COMMIT_READY", branch=branch)
+        raise err
     remote_url = github_https_url(app.repo_slug)
     auth_env = git_auth_env(token)
     # push 前に remote main を fetch し、PR 差分全体で gate を再判定する。
@@ -179,33 +231,92 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
         plan["gate_diff_known"] = True
     plan["gate"] = gate
     plan["gate_paths"] = gate_paths
-    _git(repo, "push", remote_url, f"{head_sha}:refs/heads/{branch}",
-         env=auth_env)
+
+    def _push():
+        try:
+            _git(repo, "push", remote_url, f"{head_sha}:refs/heads/{branch}",
+                 env=auth_env)
+        except RuntimeError as exc:
+            raise publish_guard.PublishError(
+                f"push failed: {exc}", code="PUSH_FAILED") from exc
+
+    _guard("PUSH_FAILED", _push)
+    stage_box[0] = "PUSHED"
+    remote_ref = _guard(
+        "REMOTE_VERIFY_FAILED",
+        lambda: publish_guard.verify_remote_branch(app, branch, head_sha))
+    plan["pushed"] = True
+    plan["remote"] = remote_ref
+    plan["stage"] = "PUSHED"
     # check-run は push 成功後に head sha へ作成（DESIGN §5.9）
-    app.create_check_run(head_sha)
+    _guard("CHECK_RUN_FAILED", lambda: app.create_check_run(head_sha))
     needs_human = lane == "review" or not gate["mergeable"]
     labels = ["needs-human"] if needs_human else None
     title = commits[0].get("subject", "muse-brain sync") if lane == "review" \
         else f"muse-brain sync batch ({len(commits)} commits)"
-    pr = app.create_pr(branch, title, plan["squash_message"], labels=labels)
-    plan["pr"] = pr
-    if lane == "sync" and pr and gate["mergeable"]:
+
+    def _create_pr():
+        created = app.create_pr(branch, title, plan["squash_message"],
+                                labels=labels)
+        # PR が番号付きで作られた時点で「PR 作成後」扱いにする
+        # （URL 欠落などで検証に失敗しても PR は残す）。
+        if isinstance(created, dict) and created.get("number"):
+            stage_box[0] = "PR_CREATED"
+            plan["pr_created"] = True
+            # verify_pr より前に PR 情報を残す（URL 欠落で失敗しても
+            # 人間が PR に辿れるようにする）。
+            plan["pr"] = {"number": created["number"],
+                          "url": created.get("html_url")}
+        return created
+
+    pr = _guard("PR_CREATE_FAILED", _create_pr)
+    pr_info = _guard("PR_VERIFY_FAILED",
+                     lambda: publish_guard.verify_pr(app, pr))
+    plan["pr"] = pr_info
+    plan["pr_url"] = pr_info["url"]
+    plan["pr_created"] = True
+    plan["stage"] = "PR_CREATED"
+    if lane == "sync" and gate["mergeable"]:
         # merge 直前に実 PR の差分全体（全ページ）で最終判定する。
         # remote main が動いた・ahead が巻き込まれた等で保護パスが
         # 含まれていれば、ここで止めて人間 review に回す。
-        files, complete = _api_paginated(
-            app, f"/repos/{app.repo_slug}/pulls/{pr['number']}/files")
+        files, complete = _guard(
+            "PR_FILES_FAILED",
+            lambda: _api_paginated(
+                app, f"/repos/{app.repo_slug}/pulls/{pr_info['number']}/files"))
         pr_paths = [f.get("filename", "") for f in files
                     if isinstance(f, dict)]
-        final_gate = _gate_for_paths(
-            repo, pr_paths, head_sha,
-            extra_reasons=None if complete else
-            ["PR差分全体を取得できないため自動mergeしない"])
+        final_gate = _guard(
+            "FINAL_GATE_FAILED",
+            lambda: _gate_for_paths(
+                repo, pr_paths, head_sha,
+                extra_reasons=None if complete else
+                ["PR差分全体を取得できないため自動mergeしない"]))
         plan["gate"] = final_gate
         plan["gate_paths"] = sorted(set(pr_paths))
         if final_gate["mergeable"]:
-            app.merge_pr(pr["number"], plan["squash_message"])
+            # trailer は申告。squash message の末尾 trailer が不正なら
+            # auto merge しない。
+            trailer_errors = change_policy.validate_trailers(
+                plan["squash_message"])
+            if trailer_errors:
+                err = publish_guard.PublishError(
+                    "trailer policy violation: " + "; ".join(trailer_errors),
+                    code="TRAILER_INVALID", stage="PR_CREATED", branch=branch,
+                    pr=plan.get("pr"))
+                raise err
+            # merge_pr が戻るまでは PR_CREATED 扱い（失敗しても PR は残し
+            # 人間判断）。戻った後は merge 確認前なので MERGED 扱いで検証する。
+            _guard("MERGE_FAILED",
+                   lambda: app.merge_pr(pr_info["number"],
+                                        plan["squash_message"]))
+            stage_box[0] = "MERGED"
+            merged = _guard(
+                "MERGE_VERIFY_FAILED",
+                lambda: publish_guard.verify_merged(app, pr_info["number"]))
             plan["merged"] = True
+            plan["merge_commit_sha"] = merged["merge_commit_sha"]
+            plan["stage"] = "MERGED"
     return plan
 
 def merge_review_pr(repo: Path, app: GitHubApp, pr_number: int,
@@ -258,10 +369,17 @@ def is_merged(repo: Path, commit_sha: str, changed_paths: list[str]) -> bool:
     return bool(changed_paths)
 
 
-def reconcile(repo: Path, dry_run: bool = False) -> dict:
-    """ローカル main と origin/main の同期。conflict は abort して停止を返す。"""
+def reconcile(repo: Path, dry_run: bool = False, deploy: bool = False) -> dict:
+    """ローカル main と origin/main の同期。conflict は abort して停止を返す。
+
+    deploy=True（受信用 deploy clone）はローカル編集を持たない前提なので、
+    dirty なら上書きせず停止し、ahead/分岐は origin/main へ強制追従する。
+    authoring clone の dirty/ahead が受信を止めない。
+    """
     if dry_run:
         return {"action": "dry-run"}
+    if deploy:
+        return _reconcile_deploy(repo)
     _git(repo, "fetch", "origin", "main", check=False)
     local = _git(repo, "rev-parse", "main", check=False).stdout.strip()
     remote = _git(repo, "rev-parse", "origin/main", check=False).stdout.strip()
@@ -291,3 +409,32 @@ def reconcile(repo: Path, dry_run: bool = False) -> dict:
         _git(repo, "rebase", "--abort", check=False)
         return {"action": "conflict", "reason": "rebase conflict; aborted, notify"}
     return {"action": "rebased", "ahead": int(ahead), "behind": int(behind)}
+
+
+def _reconcile_deploy(repo: Path) -> dict:
+    """deploy clone 専用の同期（origin/main のみ追従）。"""
+    from repo_paths import dirty_paths
+    dirty = dirty_paths(repo)
+    if dirty:
+        # deploy clone への手書き編集は正本外。上書きせず停止して通知対象。
+        return {"action": "deploy-dirty", "dirty": dirty[:20],
+                "reason": "deploy clone has local edits; refusing to overwrite"}
+    fetch = _git(repo, "fetch", "origin", "main", check=False)
+    if fetch.returncode != 0:
+        return {"action": "fetch-failed",
+                "detail": (fetch.stderr or "").strip()[-300:]}
+    local = _git(repo, "rev-parse", "HEAD", check=False).stdout.strip()
+    remote = _git(repo, "rev-parse", "origin/main", check=False).stdout.strip()
+    if not remote:
+        return {"action": "skip", "reason": "origin/main not found"}
+    if local == remote:
+        return {"action": "up-to-date", "head": local[:7]}
+    behind = _git(repo, "rev-list", "--count", f"{local}..{remote}",
+                  check=False).stdout.strip()
+    # deploy clone は編集を持たないので、ahead/分岐も origin/main へ戻す。
+    _git(repo, "reset", "--hard", "origin/main")
+    # marker が tracked だった場合 reset で消えるため、deploy clone として維持する。
+    from repo_paths import write_deploy_marker
+    write_deploy_marker(repo)
+    return {"action": "reset-deploy", "head": remote[:7],
+            "behind": int(behind) if behind.isdigit() else None}
