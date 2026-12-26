@@ -51,10 +51,13 @@ from client_core import (  # noqa: E402
 from client_measure import *  # noqa: F401,F403
 from client_measure import (  # noqa: E402
     build_status,
+    classify_core,
+    core_source_sizes,
     detect_drift,
     measure_local,
     report_status,
 )
+from ingest_keys import INGEST_HOME_KEYS  # noqa: E402
 from client_repair import *  # noqa: F401,F403
 from client_repair import (  # noqa: E402
     apply_repairs,
@@ -74,8 +77,10 @@ def run_check(cfg: Config) -> tuple[dict, dict, list[dict]]:
         raise ClientError(
             f"desired agent mismatch: desired={desired['agent']} config={cfg.agent}")
     measured = measure_local(cfg, desired)
-    drifts = detect_drift(desired, measured)
-    status = build_status(cfg, desired, source, measured, drifts)
+    expected_sizes = core_source_sizes(cfg.deploy_repo, desired)
+    drifts, home_ahead = classify_core(
+        desired, measured, INGEST_HOME_KEYS, expected_sizes)
+    status = build_status(cfg, desired, source, measured, drifts, home_ahead)
     return desired, status, drifts
 
 

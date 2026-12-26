@@ -369,5 +369,146 @@ class TestConfigAndStatus(unittest.TestCase):
             self.assertEqual(drifts[0]["reason"], "missing")
 
 
+
+
+class IngestFixture:
+    """ingest 3キー（memory_index/alignment_summary/skills_yaml）有効な deploy repo。"""
+
+    def __init__(self, root: Path):
+        self.repo = make_deploy_repo(root / "deploy")
+        # 3キーを enabled にし、生成元を shrink 閾値(1024B)超えで用意する
+        _write(self.repo / "config" / "modes.yaml", """\
+sync:
+  TestMuse:
+    agents_md: {method: content-sync, enabled: false}
+    soul_md: {method: content-sync, enabled: true}
+    identity_md: {method: content-sync, enabled: true}
+    user_md: {method: content-sync, enabled: true}
+    memory_index: {method: content-sync, enabled: true}
+    alignment_summary: {method: content-sync, enabled: true}
+    skills_yaml: {method: content-sync, enabled: true}
+    people_index: {method: symlink, enabled: true}
+    groups_index: {method: symlink, enabled: true}
+""")
+        _write(self.repo / "agents" / "TestMuse" / "memory" / "sources"
+               / "recent.md", "- 直近項目: " + "あ" * 3000 + "\n")
+        _write(self.repo / "agents" / "TestMuse" / "memory" / "sources"
+               / "index.md", "## 索引\n- 索引項目\n" + "い" * 3000 + "\n")
+        _write(self.repo / "agents" / "TestMuse" / "alignment"
+               / "SYNTHESIS.md", "# Alignment\n" + "整列行\n" * 600)
+        _write(self.repo / "agents" / "TestMuse" / "config" / "skills.yaml",
+               "version: 1\nentries:\n" + "".join(
+                   f"  s{i}: {{status: ok}}\n" for i in range(200)))
+        for args in (["add", "-A"], ["commit", "-qm", "ingest setup"]):
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True)
+
+        self.home = root / "home"
+        self.scripts_dir = root / "bin"
+        self.hooks_dir = root / "hooks-bin"
+        for d in (self.home, self.scripts_dir, self.hooks_dir):
+            d.mkdir(parents=True)
+        self.cfg = client.Config(
+            agent="TestMuse", repo=self.repo, deploy_repo=self.repo,
+            home=self.home, scripts_dir=self.scripts_dir,
+            hooks_dir=self.hooks_dir,
+        )
+        desired_state.build_desired_state(self.repo, "TestMuse")
+        desired, _ = client.fetch_desired(self.cfg)
+        self.desired = desired
+        # home を desired に一致させる（copy は実ファイル、symlink は symlink）
+        for core in desired["core_files"]:
+            dest = self.home / core["key"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            source = self.repo / core["source"]
+            if core["method"] == "symlink":
+                if not dest.exists():
+                    dest.symlink_to(source)
+            else:
+                shutil.copyfile(source, dest)
+        _write(self.scripts_dir / SCRIPT_REL, HOOK_SH)
+        _write(self.hooks_dir / "muse-brain-heal.sh", HOOK_SH)
+
+
+class TestIngestHomeAhead(unittest.TestCase):
+    """ingest 対象キーの home 先行を drift から分離（ACK 閉ループ）。"""
+
+    def _append(self, path: Path, text: str = "\n追記: home が進んだ\n"):
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def test_ingest_only_mismatch_is_ok_with_home_ahead(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = IngestFixture(Path(tmp))
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(drifts, [])
+            self.assertEqual(status["conformance"], "ok")
+            self.assertEqual(status["home_ahead"], [])
+
+            for key in ("MEMORY.md",
+                        "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md",
+                        "config/skills.yaml"):
+                self._append(fx.home / key)
+
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(drifts, [])
+            self.assertEqual(status["conformance"], "ok")
+            self.assertEqual(
+                {d["target"] for d in status["home_ahead"]},
+                {"MEMORY.md",
+                 "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md",
+                 "config/skills.yaml"})
+            self.assertTrue(all(d["reason"] == "home_ahead"
+                                for d in status["home_ahead"]))
+
+    def test_non_ingest_mismatch_still_drifts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = IngestFixture(Path(tmp))
+            self._append(fx.home / "USER.md", "\nUSER home edit\n")
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(status["conformance"], "drift")
+            self.assertEqual(
+                [(d["target"], d["reason"]) for d in drifts],
+                [("USER.md", "hash_mismatch")])
+            self.assertEqual(status["home_ahead"], [])
+
+    def test_shrunk_or_missing_ingest_home_is_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = IngestFixture(Path(tmp))
+            # 生成物の50%未満まで痩せる → home_ahead ではなく drift
+            (fx.home / "MEMORY.md").write_text("short\n", encoding="utf-8")
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(status["conformance"], "drift")
+            self.assertIn("MEMORY.md", {d["target"] for d in drifts})
+            self.assertEqual(
+                [d["target"] for d in status["home_ahead"]], [])
+
+            # 空ファイルも drift
+            (fx.home / "MEMORY.md").write_text("", encoding="utf-8")
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertIn("MEMORY.md", {d["target"] for d in drifts})
+            self.assertEqual(status["conformance"], "drift")
+
+            # 欠落も drift
+            (fx.home / "MEMORY.md").unlink()
+            _, status, drifts = client.run_check(fx.cfg)
+            self.assertIn(
+                ("MEMORY.md", "missing"),
+                {(d["target"], d["reason"]) for d in drifts})
+            self.assertEqual(status["conformance"], "drift")
+
+    def test_repair_does_not_overwrite_home_ahead(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = IngestFixture(Path(tmp))
+            path = fx.home / "MEMORY.md"
+            self._append(path)
+            before = path.read_text(encoding="utf-8")
+            desired, status, drifts = client.run_check(fx.cfg)
+            self.assertEqual(status["conformance"], "ok")
+            actions = client.plan_repairs(fx.cfg, desired, drifts)
+            self.assertEqual(actions, [])
+            client.apply_repairs(actions)
+            self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+
 if __name__ == "__main__":
     unittest.main()

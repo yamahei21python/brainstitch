@@ -60,6 +60,48 @@ class AlignmentShrinkGuardTest(unittest.TestCase):
             self.assertEqual(fixed.read_text(encoding="utf-8"), big)
 
 
+class GeneratedSymlinkHealTest(unittest.TestCase):
+    def test_regular_file_people_index_is_evacuated_and_relinked(self):
+        """people/groups INDEX の not_symlink は heal で修復する経路。
+
+        state 未登録の実ファイルでも kind=generated + symlink 方式なら
+        _heal_generated が ingest 退避 → render → relink する。
+        （以前は skip-unswitched-real-file で永久に残っていた）
+        """
+        from test_memory_sync import make_repo
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = make_repo(root / "repo")
+            home = root / "home"
+            index = home / "memory" / "people" / "INDEX.md"
+            index.parent.mkdir(parents=True)
+            index.write_text("# old people index\n", encoding="utf-8")
+            rows = link.heal(repo, home, AGENT, state_dir=root / "state",
+                             backup_root=root / "backups")
+            row = next(r for r in rows
+                       if r.get("fixed", "").endswith("memory/people/INDEX.md"))
+            self.assertEqual(row["action"], "regenerated-relinked")
+            self.assertTrue(index.is_symlink())
+            self.assertEqual(index.resolve(),
+                             (repo / "build" / f"PEOPLE_INDEX.{AGENT}.md").resolve())
+            # 退避されている（内容消失なし）
+            backups = list((root / "backups" / "ingest").rglob("INDEX.md"))
+            self.assertTrue(any(b.read_text(encoding="utf-8")
+                                == "# old people index\n" for b in backups))
+
+    def test_ingest_keys_single_source_matches_sync_keys(self):
+        from ingest_keys import (INGEST_HOME_KEY, INGEST_HOME_KEYS,
+                                 INGEST_SYNC_KEYS)
+        self.assertEqual(
+            set(INGEST_SYNC_KEYS),
+            {"memory_index", "alignment_summary", "skills_yaml"})
+        for key in INGEST_SYNC_KEYS:
+            self.assertIn(key, link.SYNC_KEYS.values())
+            self.assertTrue(link._SYNC_DEFAULTS[key][1] is False)
+        self.assertEqual(
+            INGEST_HOME_KEYS, frozenset(INGEST_HOME_KEY.values()))
+
+
 class SkillsPublishTest(unittest.TestCase):
     def _setup(self, td: str, repo_yaml: str | None = None):
         repo, home = Path(td) / "repo", Path(td) / "home"

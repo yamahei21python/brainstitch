@@ -40,6 +40,10 @@
      - 通常完了 = `materialized`（materialized + hash verified）
      - revision を飛ばして最新へ追従した agent も祖先関係で適用済み
      - 期待 hash を render できない場合は偽 drift にせず `fetched`（未検証）
+     - 変更が ingest 対象キー（`memory_index` / `alignment_summary` /
+       `skills_yaml`）に触れる場合は、そのキーの `core_hashes` が期待 hash
+       と一致するまで `materialized` にしない。触れない変更は `home_ahead`
+       があっても `conformance=ok` なら `materialized` 可。
    - status 報告の定期配線: `tools/status_report.py` を heal hook
      （pull/materialize 直後・poll=300秒）と heartbeat hook（poll=900秒）から
      呼ぶ。HEAD + core_hashes 等の fingerprint 同一なら送信抑制、失敗は

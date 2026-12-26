@@ -55,9 +55,11 @@ admin は secret `ADMIN_TOKEN_SHA256`（hash のみ）。
   （D1 `rate_limits`、超過は 429）。加えて非公開パス全体（未認証・未知パス
   含む）に IP 単位の試行制限 `IP_RATE_LIMIT_PER_MIN`（既定 120、`cf-connecting-ip`
   基準）を認証・body 読込前に適用する。未認証の未知パスは 401（認証済みのみ 404）。
-- status の `conformance` / `drifts` / `measured` / `core_hashes` /
-  `desired_commit`（agent の deploy clone HEAD）はクライアント申告をそのまま
-  保存・集計する（サーバ側の再照合はしない。desired は Workers に持たない）。
+- status の `conformance` / `drifts` / `home_ahead` / `measured` /
+  `core_hashes` / `desired_commit`（agent の deploy clone HEAD）はクライアント
+  申告をそのまま保存・集計する（サーバ側の再照合はしない。desired は
+  Workers に持たない）。`home_ahead` は任意（旧形式 status にも後方互換）。
+  `measured.core_files[].size` も任意の追加フィールド。
 - 履歴・summary は保存値を返す。`desired_commit` の意味は「agent の deploy
   clone HEAD」。
 - status には hash とメタデータのみ（本文系キーは拒否）。
