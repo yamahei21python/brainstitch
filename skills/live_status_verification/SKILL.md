@@ -82,6 +82,16 @@
 
 - Name an unfamiliar tool or step in plain words for what it does before using its technical name, so a status report does not stop on jargon.
 
+## Alarm on silence from scheduled work
+
+- Give every recurring job a silence alarm tied to its cadence, such as no successful run within about two intervals, instead of relying on someone noticing stale output.
+
+- Judge the alarm by the last successful completion or heartbeat time, not by the schedule being enabled, the workflow file being present, or a manual run succeeding. A manual dispatch proves the job can run, never that the schedule fires.
+
+- After moving a job to a new scheduler, verify the first scheduled slots actually fired and completed before reporting the move done, and keep the old route or the alarm in place until they have.
+
+- When the alarm fires, report the last success time, how many expected runs are missing, and whether the failure is not firing, firing and failing, or finishing without publishing, since each needs a different fix.
+
 ## Available connectors
 
 - Use `muse.connector_search` to find other connectors and `muse.skill_search` to find related skills.

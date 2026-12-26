@@ -1,6 +1,6 @@
 name: live_status_verification
 title: Live Status Verification
-description: Check a service or run fresh before reporting it up, stable or complete, run a named live device or phone call test before side checks, give interim status during long work, and keep a synced dashboard honest about unconfirmed, stale and failed state.
+description: Check a service or run fresh before reporting it up, stable or complete, run a named live device or phone call test before side checks, give interim status during long work, alarm on silence from scheduled work, and keep a synced dashboard honest about unconfirmed, stale and failed state.
 category: Work and knowledge
 include_in_prompt: false
 skill_improvement:
@@ -21,12 +21,14 @@ skill_improvement:
   - message:fc9228c3-51dd-4e41-80b5-becdcd8e8c6a
   - message:7e6a8e0d-5553-4109-92cb-e1ba2e0b6765
   - message:90cbf5ba-86d3-49c9-8a0e-b0146cac35ed
+  - message:7e5e7eeb-d53b-4d46-8ab9-89d99e4c231a
   measurement:
     proxy_metric_id: objective_success_rate
     success_criterion: In the next 30 days at least one live-status report appears in evidence and it cites a fresh same-turn check, with no false-stable report and no completion reported from launch acceptance or command invocation alone. A window with no live-status report is inconclusive rather than a pass.
     window_days: 30
   rationale: 'Three reports in the 2026-11-07 window stated a state from stale or indirect evidence instead of a fresh direct check: a race reported still serving and stable with no fresh liveness check cited, then proved externally unusable on a random password two minutes later (assistant-msg-9998f353, assistant-msg-ffac64d7); an old kernel reported deleted from a wrong-argument delete command that actually stopped about 11 minutes later, wasting quota (assistant-msg-1c83d993); Wave 1 acceptance numbers first reported from a partial batch and corrected after the final batch arrived (assistant-msg-582ddf23), while a later post-merge check correctly waited for the real export (assistant-msg-5c48701f). The delegated acceptance skill covers reproducing delegated numbers and defects, and the AGENTS.md launch-verification rule covers delegated and background runs only, so neither covers a Muse-solo live-status answer. The new skill teaches the fresh same-turn check, the success-response check, and waiting for final output.'
   history:
+  - "2026-12-26 added alarming on silence from scheduled work and verifying the first scheduled slots after a scheduler move, after a recurring collection stopped for about 73 hours unnoticed and, after moving to a new scheduler, manual runs succeeded while the first scheduled slots did not fire"
   - "2026-12-22 widened the trigger to repo, config, hook and verification status questions after a status answer reported a verification result as clean from memory and a fresh check minutes later found deployed copies out of sync with their source, so the earlier clean result had gone stale without any visible change"
   needs_review: false
   review_after: 2026-12-08T03:16:40.122608+00:00
