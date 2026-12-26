@@ -88,3 +88,25 @@ publish 失敗時の戻し方（段階別）:
 - section digest 競合、semantic key
 - TTL / 自動 rollback
 - runtime adapter（cron/hook の read-only 比較から）
+
+### Phase 2 土台（未配線・既定 off）
+
+Phase 1 の実行経路・契約は変えず、後から小さく配線できるよう独立
+モジュールだけ先に置いた。有効化は `MUSE_BRAIN_CHANGE_FEATURES`
+（カンマ区切り）でのみ行い、既定は全 off。未知の名前は無視する。
+
+- `tools/change_features.py`: feature flag（`create_entry` /
+  `section_digest` / `ttl_rollback` / `runtime_adapter`）
+- `tools/phase2/create.py`: `change create` 入力検証（必須分類・未知
+  フィールド拒否・既存 policy 再適用）
+- `tools/phase2/sections.py`: Markdown セクション digest と 3-way
+  競合検出（fenced code block 内の `#` は見出しにしない）
+- `tools/phase2/ttl.py`: TTL（`12h` / `7d` / `30m`）と `expires_at`
+  の期限判定。不正 TTL は fail-closed
+- `tools/phase2/runtime.py`: 期待エントリと実測エントリの read-only
+  差分（missing / changed / extra）。書き換えはしない
+
+配線予定: `create` は brainctl 入口、`sections` は publish 前の競合
+事前判定、`ttl` は publish_guard の自動 rollback 判定、`runtime` は
+`brainctl change status` の追加情報。3台 rollout 完了後に feature
+flag 単位で有効化する。
