@@ -43,6 +43,9 @@ def main():
                 {"spaceUsed": 12345, "spaceAmount": 10737418240})} ]}}))
             return 0
         if name == "list_folder_content_by_folder_id":
+            if os.environ.get("STUB_FAIL_LIST"):
+                print("401 Unauthorized", file=sys.stderr)
+                return 1
             fid = str(args["folder_id"]); entries = []
             for i, f in s["folders"].items():
                 if f["parent"] == fid:
@@ -296,6 +299,7 @@ class ArchiveTest(unittest.TestCase):
         self.assertNotIn("error", result)
         uploads = self.stub_uploads()
         self.assertIn("map.md", uploads)
+        self.assertIn("manifest.jsonl", uploads)
         self.assertIn("topic-a.topic.json", uploads)   # 状態写し
         self.assertIn("OPPOMuse.jsonl", uploads)       # カタログ
         # 再実行: 同一ファイルはスキップ（冪等）
@@ -304,6 +308,31 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(result2["target_files"], 0)
         topic = json.loads((topic_dir / "topic.json").read_text())
         self.assertEqual(topic["box_path"], "imozuru/OPPOMuse/topic-a")
+
+    def test_sync_apply_aborts_when_listing_fails(self):
+        topic_dir = self.make_topic()
+        os.environ["STUB_FAIL_LIST"] = "1"
+        try:
+            with self.assertRaises(SystemExit):
+                archive.sync_topic(topic_dir, apply=True,
+                                   box_cli=str(self.stub))
+            # dry-runは注意表示付きで続行できる
+            result = archive.sync_topic(topic_dir, apply=False,
+                                        box_cli=str(self.stub))
+        finally:
+            os.environ.pop("STUB_FAIL_LIST", None)
+        self.assertIn("Box一覧取得不可", result["listing_note"])
+        self.assertEqual(self.stub_uploads(), [])
+
+    def test_log_fetch_rejects_outside_path(self):
+        topic_dir = self.make_topic()
+        for bad in ("../../etc/hostname", "/etc/hostname", ""):
+            self.assertEqual(archive.main([
+                "log-fetch", str(topic_dir),
+                "--url", "https://example.com/x", "--path", bad]), 2)
+        log = topic_dir / "archive-log.jsonl"
+        self.assertNotIn("example.com/x",
+                         log.read_text() if log.exists() else "")
 
     def test_sync_slimmed_not_reuploaded(self):
         topic_dir = self.make_topic()
@@ -321,7 +350,11 @@ class ArchiveTest(unittest.TestCase):
                                     debounce_minutes=5,
                                     box_cli=str(self.stub))
         self.assertIn("map.md", result["held_debounce"])
-        self.assertEqual(result["target_files"], 0)
+        # 対象はシステム台帳manifest.jsonlのみ（debounce対象外）
+        self.assertEqual(result["target_files"], 1)
+        self.assertEqual([i["path"] for i in result["plan"]
+                          if i["action"].startswith("upload")],
+                         ["manifest.jsonl"])
 
     def test_sync_resume_after_failure(self):
         topic_dir = self.make_topic()

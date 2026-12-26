@@ -333,6 +333,11 @@ def cmd_log_fetch(args) -> int:
     topic_dir = Path(args.topic_dir).expanduser()
     require_topic(topic_dir)
     rel = args.path
+    rel_path = Path(rel)
+    if not rel or rel_path.is_absolute() or ".." in rel_path.parts:
+        print("エラー: --pathは話題フォルダ内の相対パスで指定する",
+              file=sys.stderr)
+        return 2
     target = topic_dir / rel
     record = {
         "url": args.url,
@@ -863,6 +868,9 @@ def sync_topic(topic_dir: Path, apply=False, debounce_minutes=5,
                     else:
                         box_entries[rel] = entry
     except (BoxError, OSError) as exc:
+        if apply:
+            raise SystemExit(
+                f"エラー: Box一覧取得に失敗したためapplyを中止: {exc}")
         listing_note = f"Box一覧取得不可（未確認として全件新規扱い）: {exc}"
 
     checkpoint_path = topic_dir / ".archive-sync-checkpoint.json"
@@ -903,15 +911,39 @@ def sync_topic(topic_dir: Path, apply=False, debounce_minutes=5,
             item["action"] = "skip-checkpoint"
             item["box_file_id"] = done[rel].get("box_file_id")
 
+    # manifest.jsonl自体も耐久コピーへ同期する（台帳行には含めない）。
+    # apply時はBox情報反映後の最終版を上げるため、ここでは計画だけ立てる。
+    manifest_path = topic_dir / "manifest.jsonl"
+    manifest_entry = box_entries.get("manifest.jsonl")
+    manifest_action = "upload-manifest"
+    if manifest_entry is not None and manifest_path.is_file():
+        details = {}
+        try:
+            details = client.file_details(manifest_entry["id"])
+        except (BoxError, OSError):
+            details = {}
+        if (details.get("size") == manifest_path.stat().st_size
+                and details.get("sha1") == hash_file(manifest_path, "sha1")):
+            manifest_action = "skip-identical"
+    plan.append({
+        "path": "manifest.jsonl",
+        "action": manifest_action,
+        "size": manifest_path.stat().st_size if manifest_path.is_file() else 0,
+        "box_file_id": str(manifest_entry["id"]) if manifest_entry else None,
+        "box_etag": manifest_entry.get("etag") if manifest_entry else None,
+    })
+
     uploads = [i for i in plan if i["action"] in ("upload", "upload-version")]
-    api_estimate = client.api_calls + len(uploads) + 4  # 状態写し・カタログ等
+    manifest_uploads = [i for i in plan if i["action"] == "upload-manifest"]
+    api_estimate = client.api_calls + len(uploads) \
+        + len(manifest_uploads) + 4  # 状態写し・カタログ等
     result = {
         "topic": topic_dir.name,
         "owner_agent": owner,
         "box_path": "/".join(box_path_parts),
         "apply": apply,
-        "target_files": len(uploads),
-        "target_bytes": sum(i["size"] for i in uploads),
+        "target_files": len(uploads) + len(manifest_uploads),
+        "target_bytes": sum(i["size"] for i in uploads + manifest_uploads),
         "api_call_estimate": api_estimate,
         "held_debounce": held,
         "skip_identical": [i["path"] for i in plan
@@ -1009,6 +1041,23 @@ def sync_topic(topic_dir: Path, apply=False, debounce_minutes=5,
     topic["box_path"] = "/".join(box_path_parts)
     topic["last_touched_at"] = now_iso()
     save_topic(topic_dir, topic)
+    if manifest_uploads:
+        try:
+            item = manifest_uploads[0]
+            if item.get("box_file_id"):
+                client.upload_version(item["box_file_id"], manifest_path,
+                                      "manifest.jsonl",
+                                      etag=item.get("box_etag"))
+            else:
+                root_id = folder_id_for(box_path_parts, create=True)
+                client.upload(manifest_path, "manifest.jsonl", root_id)
+            synced["manifest.jsonl"] = {"id": item.get("box_file_id")}
+        except (BoxError, OSError) as exc:
+            result["error"] = f"manifest.jsonl同期失敗: {exc}"
+            result["conflict"] = getattr(exc, "code", None) == 412
+            result["synced"] = sorted(synced)
+            result["api_calls_made"] = client.api_calls
+            return result
     result["synced"] = sorted(synced)
     result["api_calls_made"] = client.api_calls
     return result
