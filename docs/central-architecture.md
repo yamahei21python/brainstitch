@@ -10,7 +10,8 @@
 - **GHA = 重い決定論バッチ**。curator publish（`.github/workflows/curator.yml`、
   6時間毎）、validate、PR CI（`validate-pr.yml`）、export 検査。
 - **Cloudflare Workers = 同期API層**（`workers/`）。REST 土台＋MCP ラッパー。
-  desired 配布は KV キャッシュ、status 受付・保存は D1、適合判定もここ。
+  desired は持たず（deploy clone のローカル生成が正本）、status 受付・保存は
+  D1。conformance はクライアント申告をそのまま保存する。
   status には hash とメタデータのみを送り、本文は送らない（サーバ側でも拒否）。
 - **各 agent = 薄いクライアント**（`tools/client.py`）。取得→適用→報告のみ。
   agent 固有値は `agent.env` に分離する。
@@ -18,7 +19,7 @@
 ## 無料運用の前提
 
 - GitHub Pro は使わない。private repo の GHA 無料枠（約2,000分/月）と
-  Workers 無料枠の範囲で設計する。書込は KV でなく D1 に寄せる。
+  Workers 無料枠の範囲で設計する。書込は D1 のみ（KV は使わない）。
 - public repo（OSS 側）では Actions 分数と branch protection が無料で使える。
   コード側の保護はそちらで効かせる。
 - private 側 main 直接 push は事後検知（validate-audit＋direct-push 監査）のまま。
@@ -52,8 +53,9 @@
 
 0. curator 中央化（GHA schedule 本番化、各 agent の curator hook 停止は
    各自導入時。手順は `docs/adoption-guide.md`）
-1. desired state 生成・配布（`tools/desired_state.py` / `tools/publish_desired.py`、
-   書き換え検知は `tools/client.py check`。KV 自動配布は `publish-desired.yml`）
+1. desired state 生成（`tools/desired_state.py`。deploy clone のローカル生成が
+   正本。書き換え検知は `tools/client.py check`。Workers `/v1/desired` と
+   KV 配布は廃止）
 2. Workers API 導入済み（status 一元化、停止時は repo 直接取得へフォールバック。
    agent token 発行・無効化・集計は `/v1/admin/*` と `tools/worker_admin.py`）
 3. 自動修復（dry-run 既定。クライアントは配布スクリプト・symlink・
@@ -63,7 +65,7 @@
 
 ## デプロイ手順（Workers）
 
-`workers/README.md` 参照。要点: D1/KV 作成 → `wrangler.toml` の
+`workers/README.md` 参照。要点: D1 作成 → `wrangler.toml` の
 プレースホルダ置換（実 ID は repo 外の一時設定で扱い commit しない）→
 `schema.sql` 適用 → agent 登録（トークンは hash のみ）→ secret 投入
 （`ADMIN_TOKEN_SHA256`）→ `wrangler deploy`。Cloudflare アカウントは

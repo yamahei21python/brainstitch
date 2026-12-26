@@ -27,9 +27,26 @@ if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then
 fi
 OUT=$("$PY" "$REPO/tools/heartbeat.py" 2>>"$STATE/heartbeat.log")
 echo "$OUT" >> "$STATE/heartbeat.log"
+# status 定期報告（2026-12-26）: heartbeat 側からも定期送信する（heal 停止時
+# の保険・送信抑制 state は heal と共有）。失敗連続で needs_agent=true。
+_STATUS_JSON="$STATE/status-report.json"
+_DEPLOY_REPO="${MUSE_BRAIN_DEPLOY_REPO:-$HOME/muse-brain-deploy}"
+_STATUS_TOOL_REPO="$REPO"
+[ -f "$_STATUS_TOOL_REPO/tools/status_report.py" ] || _STATUS_TOOL_REPO="$_DEPLOY_REPO"
+if [ -f "$_STATUS_TOOL_REPO/tools/status_report.py" ]; then
+  "$PY" "$_STATUS_TOOL_REPO/tools/status_report.py" \
+    --state "$MB_STATE_BASE/status-report" \
+    > "$_STATUS_JSON" 2>> "$STATE/heartbeat.log" || true
+else
+  echo '{"needs_agent": false, "action": "skipped", "reason": "status_report.py が無い"}' > "$_STATUS_JSON"
+fi
 if echo "$OUT" | grep -q '"needs_agent": true'; then
   wake "muse-brain heartbeat: hook poll停止を検知" \
     "{\"log\": \"$STATE/heartbeat.log\", \"result\": $OUT}"
+elif grep -q '"needs_agent": true' "$_STATUS_JSON"; then
+  _STATUS_OUT="$(cat "$_STATUS_JSON")"
+  wake "muse-brain heartbeat: status 定期報告が連続失敗" \
+    "{\"log\": \"$STATE/heartbeat.log\", \"status_report\": $_STATUS_OUT}"
 else
   silent "heartbeat ok" '{}'
 fi

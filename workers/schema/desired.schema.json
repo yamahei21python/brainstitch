@@ -28,10 +28,6 @@
       "minLength": 7,
       "maxLength": 128
     },
-    "change_id": {
-      "type": "string",
-      "description": "merged commit sha used as change id (same as commit)"
-    },
     "dirty": {
       "type": [
         "boolean",

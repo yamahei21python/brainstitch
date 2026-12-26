@@ -1,11 +1,12 @@
 // REST + MCP のルーティング。store を注入するので node --test で検証できる。
 //
 //   GET  /v1/health                       公開
-//   GET  /v1/desired?agent=X              要認証（自 agent or admin）
+//   GET  /v1/desired?agent=X              410 Gone（desired は deploy clone の
+//                                         ローカル生成へ移行。既知ルートとして残す）
 //   POST /v1/status                       要認証（payload.agent = 自 agent）
 //   GET  /v1/status?agent=X&limit=N       要認証（自 agent or admin、agent 省略は admin のみ）
 //   POST /v1/drift-proposal               要認証（自 agent or admin）
-//   POST /mcp                             要認証（JSON-RPC: tools 4 種）
+//   POST /mcp                             要認証（JSON-RPC: tools 2 種）
 //   GET  /v1/admin/agents                 admin（登録 agent 一覧。hash は返さない）
 //   POST /v1/admin/agents                 admin（token 発行・rotate。平文は応答で1回だけ）
 //   DELETE /v1/admin/agents?agent=X       admin（無効化）
@@ -22,8 +23,7 @@ import {
   hmacSha256Hex, isAgentName, parseBearer, sha256Hex, timingSafeEqualHex,
 } from "./auth.js";
 import {
-  MAX_STATUS_BYTES, checkConformance, validateDesired,
-  validateDriftProposal, validateStatusPayload,
+  MAX_STATUS_BYTES, validateDriftProposal, validateStatusPayload,
 } from "./validate.js";
 import { handleMcpMessage } from "./mcp.js";
 import { WORKER_VERSION } from "./version.js";
@@ -131,32 +131,16 @@ export function createHandler({
 
   // --- 業務ロジック（REST / MCP 共通） ---
 
-  async function getDesired(auth, agent) {
-    if (!isAgentName(agent)) throw new HttpError(400, "agent invalid");
-    if (!canAccess(auth, agent)) throw new HttpError(403, "forbidden");
-    const desired = await store.getDesired(agent);
-    if (!desired) throw new HttpError(404, "desired not found");
-    const problem = validateDesired(desired);
-    if (problem) throw new HttpError(500, `stored desired invalid: ${problem}`);
-    return desired;
-  }
-
   async function reportStatus(auth, payload) {
     const problem = validateStatusPayload(payload);
     if (problem) throw new HttpError(400, problem);
     if (!canAccess(auth, payload.agent)) throw new HttpError(403, "forbidden");
     const receivedAt = now().toISOString();
-    // クライアント申告の conformance/drifts は保存に使わず、desired と
-    // measured をサーバ側で再照合した値を正とする（desired 取得不可・
-    // 不正なら unknown）。
-    let conformance = "unknown";
-    let drifts = [];
-    const desired = await store.getDesired(payload.agent);
-    if (desired && !validateDesired(desired)) {
-      const checked = checkConformance(desired, payload.measured);
-      conformance = checked.conformance;
-      drifts = checked.drifts;
-    }
+    // desired は Workers に持たない（deploy clone のローカル生成が正本）。
+    // クライアント申告の conformance / drifts / measured / core_hashes を
+    // そのまま保存する（サーバ側の再照合は行わない）。
+    const conformance = payload.conformance;
+    const drifts = payload.drifts ?? [];
     const storedPayload = { ...payload, conformance, drifts };
     const id = await store.insertStatus({
       agent: payload.agent,
@@ -190,19 +174,6 @@ export function createHandler({
         core_hashes: r.payload?.core_hashes ?? null,
       })),
     };
-  }
-
-  async function checkAgentConformance(auth, agent) {
-    const desired = await getDesired(auth, agent);
-    const latest = await store.latestStatus(agent);
-    if (!latest) {
-      return { agent, conformance: "unknown", drifts: [],
-               desired_commit: desired.commit, status_id: null };
-    }
-    const result = checkConformance(desired, latest.payload?.measured);
-    return { agent, ...result, desired_commit: desired.commit,
-             status_desired_commit: latest.desired_commit, status_id: latest.id,
-             received_at: latest.received_at };
   }
 
   async function createDriftProposal(auth, payload) {
@@ -344,20 +315,10 @@ export function createHandler({
 
       if (path === "/v1/desired") {
         if (request.method !== "GET") return json(405, { error: "method not allowed" });
-        const desired = await getDesired(auth, url.searchParams.get("agent"));
-        const body = JSON.stringify(desired);
-        const etag = `"${(await sha256Hex(body)).slice(0, 32)}"`;
-        const inm = request.headers.get("if-none-match") || "";
-        const tags = inm.split(",").map((s) => s.trim());
-        if (tags.includes(etag)) {
-          return new Response(null, { status: 304, headers: { etag } });
-        }
-        return new Response(body, {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            etag,
-          },
+        // desired 取得 API は廃止（deploy clone のローカル生成へ移行）。
+        // 旧クライアントが失敗を観測できるよう 410 Gone を返す。
+        return json(410, {
+          error: "desired endpoint removed; generate desired locally from the deploy clone",
         });
       }
       if (path === "/v1/status" && request.method === "POST") {
@@ -376,9 +337,7 @@ export function createHandler({
         if (request.method !== "POST") return json(405, { error: "method not allowed" });
         const message = await readJson(rawBody);
         const deps = {
-          getDesired: (agent) => getDesired(auth, agent),
           reportStatus: (status) => reportStatus(auth, status),
-          checkConformance: (agent) => checkAgentConformance(auth, agent),
           getStatusHistory: (agent, limit) => getStatusHistory(auth, agent, limit),
         };
         const response = await handleMcpMessage(message, deps);

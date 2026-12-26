@@ -97,25 +97,20 @@ class TestPublishDesired(unittest.TestCase):
             capture_output=True, text=True, check=True).stdout
         self.assertEqual(status2, "")
 
-    def test_dry_run_with_kv_plans_without_writing(self):
+    def test_dry_run_plans_without_writing(self):
         out_dir = self.root / "out"
         result = publish_desired.publish(
-            self.repo, ["TestAgent"], out_dir=out_dir, kv=True,
-            wrangler_config=self.root / "wrangler.toml", dry_run=True)
+            self.repo, ["TestAgent"], out_dir=out_dir, dry_run=True)
         actions = result["agents"][0]["actions"]
-        self.assertEqual([a["action"] for a in actions], ["local", "kv"])
+        self.assertEqual([a["action"] for a in actions], ["local"])
         self.assertTrue(all(a.get("dry_run") for a in actions))
         self.assertFalse(out_dir.exists())
 
-    def test_dry_run_with_kv_blobs_plans_blob_and_pointer(self):
-        result = publish_desired.publish(
-            self.repo, ["TestAgent"], out_dir=None, kv=True,
-            wrangler_config=self.root / "w.toml", dry_run=True,
-            kv_blobs=True)
-        actions = result["agents"][0]["actions"]
-        self.assertEqual([a["action"] for a in actions],
-                         ["kv-blob", "kv-pointer"])
-        self.assertEqual(len(actions[1]["blob"]), 64)
+    def test_kv_cli_options_removed(self):
+        for flag in ("--kv", "--kv-blobs", "--prune-blobs"):
+            with self.assertRaises(SystemExit):
+                publish_desired.main(["--repo", str(self.repo),
+                                      "--all", flag])
 
     def test_dirty_worktree_refused_unless_allow_dirty(self):
         (self.repo / "AGENTS.md").write_text("# dirty\n", encoding="utf-8")
@@ -126,111 +121,6 @@ class TestPublishDesired(unittest.TestCase):
                                      out_dir=self.root / "o2",
                                      allow_dirty=True)
         self.assertTrue(ok["agents"][0]["dirty"])
-
-    def test_prune_blobs_removes_only_unreferenced(self):
-        calls = {"put": [], "delete": [], "meta": {}}
-        with tempfile.TemporaryDirectory() as td:
-            cfg = Path(td) / "w.toml"
-            cfg.write_text("x")
-            written = {}
-
-            def fake_put(key, text, wrangler_config, binding, timeout=120,
-                         metadata=None):
-                calls["put"].append(key)
-                calls["meta"][key] = metadata
-                written[key] = text
-
-            used = None
-
-            def fake_list(prefix, wrangler_config, binding, timeout=120):
-                nonlocal used
-                ptr = written["desired:TestAgent"]
-                used = json.loads(ptr)["$blob"]
-                return [
-                    {"name": f"desired-blob:{used}", "metadata": None},
-                    {"name": "desired-blob:" + "f" * 64,
-                     "metadata": {"created_at": 1}},
-                ]
-
-            def fake_delete(key, wrangler_config, binding, timeout=120):
-                calls["delete"].append(key)
-
-            with mock.patch.object(publish_desired, "_kv_put_key", fake_put), \
-                    mock.patch.object(publish_desired, "_kv_list_entries", fake_list), \
-                    mock.patch.object(publish_desired, "_kv_delete_key", fake_delete):
-                result = publish_desired.publish(
-                    self.repo, ["TestAgent"], out_dir=None, kv=True,
-                    kv_blobs=True, prune_blobs=True, wrangler_config=cfg)
-        self.assertIn(f"desired-blob:{used}", calls["put"])
-        # blob には作成時刻 metadata が付く（猶予判定用）
-        self.assertIsInstance(
-            calls["meta"][f"desired-blob:{used}"]["created_at"], int)
-        self.assertEqual(calls["delete"], ["desired-blob:" + "f" * 64])
-        self.assertEqual(result["gc"]["removed"], ["desired-blob:" + "f" * 64])
-
-    def test_prune_blobs_keeps_recent_unreferenced_in_grace(self):
-        import time as _time
-        now = int(_time.time())
-        fresh = "a" * 64
-        old = "b" * 64
-        legacy = "c" * 64
-        calls = {"delete": []}
-        with tempfile.TemporaryDirectory() as td:
-            cfg = Path(td) / "w.toml"
-            cfg.write_text("x")
-            written = {}
-
-            def fake_put(key, text, wrangler_config, binding, timeout=120,
-                         metadata=None):
-                written[key] = text
-
-            def fake_list(prefix, wrangler_config, binding, timeout=120):
-                used = json.loads(written["desired:TestAgent"])["$blob"]
-                return [
-                    {"name": f"desired-blob:{used}",
-                     "metadata": {"created_at": now}},
-                    {"name": f"desired-blob:{fresh}",
-                     "metadata": {"created_at": now - 60}},
-                    {"name": f"desired-blob:{old}",
-                     "metadata": {"created_at": now - 7200}},
-                    {"name": f"desired-blob:{legacy}", "metadata": None},
-                ]
-
-            def fake_delete(key, wrangler_config, binding, timeout=120):
-                calls["delete"].append(key)
-
-            with mock.patch.object(publish_desired, "_kv_put_key", fake_put), \
-                    mock.patch.object(publish_desired, "_kv_list_entries", fake_list), \
-                    mock.patch.object(publish_desired, "_kv_delete_key", fake_delete):
-                result = publish_desired.publish(
-                    self.repo, ["TestAgent"], out_dir=None, kv=True,
-                    kv_blobs=True, prune_blobs=True, wrangler_config=cfg)
-        # 猶予内の新規 blob と使用中 blob は残し、古い孤立だけ消す
-        self.assertEqual(
-            result["gc"]["removed"],
-            [f"desired-blob:{old}", f"desired-blob:{legacy}"])
-        self.assertEqual(calls["delete"], result["gc"]["removed"])
-        self.assertEqual(
-            result["gc"]["kept_recent"], [f"desired-blob:{fresh}"])
-
-    def test_kv_requires_wrangler_config(self):
-        with self.assertRaises(ValueError):
-            publish_desired.publish(self.repo, ["TestAgent"], kv=True)
-
-    def test_prune_blobs_requires_all_agents(self):
-        with self.assertRaises(ValueError):
-            publish_desired.publish(
-                self.repo, ["TestAgent", "GhostAgent"], out_dir=None,
-                kv=True, kv_blobs=True, prune_blobs=True,
-                wrangler_config=self.root / "w.toml")
-
-    def test_prune_blobs_without_kv_refused(self):
-        # --kv 無しだと used_blobs が空になり全 blob を消し得るため拒否
-        with self.assertRaises(ValueError):
-            publish_desired.publish(
-                self.repo, ["TestAgent"], out_dir=None, kv=False,
-                kv_blobs=True, prune_blobs=True,
-                wrangler_config=self.root / "w.toml")
 
     def test_no_agents(self):
         empty = self.root / "empty"
@@ -260,19 +150,19 @@ class TestDeployWorker(unittest.TestCase):
         import tomllib
         base = self.toml.replace("preview_urls = false\n", "")
         out = deploy_worker.render_wrangler_toml(
-            base, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-            "af72eae4e1254dffbce1074627ea2963")
+            base, "a011d712-bcdd-4e27-ae4a-0c8f413069bc")
         self.assertNotIn("REPLACE_WITH", out)
         parsed = tomllib.loads(out)
         self.assertIs(parsed.get("preview_urls"), False)
         self.assertIsInstance(parsed.get("d1_databases"), list)
-        self.assertIsInstance(parsed.get("kv_namespaces"), list)
+        # KV（desired キャッシュ）は廃止
+        self.assertNotIn("kv_namespaces", parsed)
 
     def test_render_rejects_bad_inputs(self):
         with self.assertRaises(ValueError):
-            deploy_worker.render_wrangler_toml(self.toml, "bad", "bad")
+            deploy_worker.render_wrangler_toml(self.toml, "bad")
         with self.assertRaises(ValueError):
-            deploy_worker.render_wrangler_toml("name = x\n", "a" * 32, "b" * 32)
+            deploy_worker.render_wrangler_toml("name = x\n", "a" * 32)
 
     def test_dry_run_plan_hides_secret_and_token(self):
         with tempfile.TemporaryDirectory() as td:
@@ -280,7 +170,7 @@ class TestDeployWorker(unittest.TestCase):
             token_file.write_text("super-secret-token-value\n")
             result = deploy_worker.deploy(
                 REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-                "af72eae4e1254dffbce1074627ea2963", token_file)
+                token_file)
             self.assertFalse(result["apply"])
             dumped = json.dumps(result)
             self.assertNotIn("super-secret-token-value", dumped)
@@ -296,18 +186,15 @@ class TestDeployWorker(unittest.TestCase):
             token_file.write_text("tok\n")
             staged = deploy_worker.deploy(
                 REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-                "af72eae4e1254dffbce1074627ea2963", token_file,
-                staging=True)
+                token_file, staging=True)
             self.assertEqual(staged["worker"], "brainstitch-sync-staging")
             self.assertFalse(staged["apply"])
         rb = deploy_worker.rollback(
-            REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-            "af72eae4e1254dffbce1074627ea2963")
+            REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc")
         self.assertFalse(rb["apply"])
         self.assertIn("rollback", rb["command"])
         rc = deploy_worker.main([
-            "--d1-id", "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-            "--kv-id", "af72eae4e1254dffbce1074627ea2963", "--rollback"])
+            "--d1-id", "a011d712-bcdd-4e27-ae4a-0c8f413069bc", "--rollback"])
         self.assertEqual(rc, 0)
 
     def test_worker_version_single_source(self):
@@ -326,9 +213,8 @@ class TestDeployWorker(unittest.TestCase):
             token_file = Path(td) / "admin.token"
             token_file.write_text("tok\n")
             log = Path(td) / "state" / "deploy-log.jsonl"
-            ids = ("a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-                   "af72eae4e1254dffbce1074627ea2963")
-            dry = deploy_worker.deploy(REPO_ROOT, *ids, token_file,
+            d1_id = "a011d712-bcdd-4e27-ae4a-0c8f413069bc"
+            dry = deploy_worker.deploy(REPO_ROOT, d1_id, token_file,
                                        deploy_log=log)
             self.assertEqual(dry["version"],
                              deploy_worker.read_worker_version(REPO_ROOT))
@@ -338,7 +224,7 @@ class TestDeployWorker(unittest.TestCase):
                     mock.patch.object(deploy_worker, "git_state",
                                       return_value=state):
                 result = deploy_worker.deploy(
-                    REPO_ROOT, *ids, token_file, apply=True, deploy_log=log)
+                    REPO_ROOT, d1_id, token_file, apply=True, deploy_log=log)
             self.assertTrue(result["deployed"])
             record = json.loads(log.read_text().strip())
             self.assertEqual(record["action"], "deploy")
@@ -358,8 +244,8 @@ class TestDeployWorker(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     deploy_worker.deploy(
                         REPO_ROOT, "a011d712-bcdd-4e27-ae4a-0c8f413069bc",
-                        "af72eae4e1254dffbce1074627ea2963", token_file,
-                        apply=True, deploy_log=Path(td) / "log.jsonl")
+                        token_file, apply=True,
+                        deploy_log=Path(td) / "log.jsonl")
 
     def test_read_admin_hash(self):
         with tempfile.TemporaryDirectory() as td:

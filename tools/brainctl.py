@@ -3,13 +3,14 @@
 
   brainctl change publish ...   # 現状の sync_daemon をラップし、必須項目を
                                 # 検証 → commit trailer 付与 → publish →
-                                # 段階（LOCAL_COMMIT_READY..DESIRED_GENERATED）を返す
+                                # 段階（LOCAL_COMMIT_READY..MERGED）を返す
   brainctl change status ...    # merged commit 単位の rollout 状態（既存 status 拡張）
   brainctl rollout status ...   # 同上（別名）
 
-publish の完了条件は DESIRED_GENERATED の確認まで。途中段階を「反映完了」と
-呼ばない。認証不足は commit 前に止まる（fail-closed）。dry-run は --dry-run
-明示時のみ。debounce は既定で無視（即時反映）。
+publish の完了条件は PR の MERGED 到達。途中段階を「反映完了」と
+呼ばない（desired は deploy clone のローカル生成で、workflow dispatch や
+desired 配布待ちは無い）。認証不足は commit 前に止まる（fail-closed）。
+dry-run は --dry-run 明示時のみ。debounce は既定で無視（即時反映）。
 """
 from __future__ import annotations
 
@@ -17,7 +18,6 @@ import argparse
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -25,7 +25,6 @@ import change_policy  # noqa: E402
 import change_status  # noqa: E402
 import publish_guard  # noqa: E402
 import sync_daemon  # noqa: E402
-from github_app import GitHubApp  # noqa: E402
 from repo_paths import authoring_repo  # noqa: E402
 
 
@@ -58,22 +57,6 @@ def _merged_shas(published: list[dict]) -> list[str]:
         if p.get("merged") and p.get("merge_commit_sha"):
             out.append(p["merge_commit_sha"])
     return out
-
-
-def _desired_ready(repo: Path, sha: str, agents: list[str],
-                   api_base: str, token: str) -> bool:
-    if not agents:
-        return False  # vacuous truth を禁止（未検証で DESIRED_GENERATED にしない）
-    for agent in agents:
-        try:
-            desired = change_status._api_get(
-                api_base, token, f"/v1/desired?agent={agent}")
-        except Exception:
-            return False
-        commit = desired.get("commit") or ""
-        if not commit or not change_status.is_ancestor(repo, sha, commit):
-            return False
-    return True
 
 
 def cmd_change_publish(args) -> int:
@@ -113,42 +96,19 @@ def cmd_change_publish(args) -> int:
     }
     stage = publish_guard.stage_of(flags)
     merged = _merged_shas(published)
-    desired = {"dispatched": False}
-    if merged and not args.dry_run:
-        try:
-            app = GitHubApp(agent, strict=True)
-            desired = publish_guard.dispatch_publish_desired(app)
-        except Exception as exc:
-            desired = {"dispatched": False, "error": type(exc).__name__,
-                       "detail": str(exc)[:200]}
-        wait = max(0.0, float(args.wait or 0))
-        deadline = time.time() + wait
-        api_base = args.api_base or os.environ.get("MUSE_BRAIN_API_BASE", "")
-        token = _load_token(args.token_file)
-        if wait > 0 and api_base and token:
-            agents = change_status.discover_agents(repo)
-            while time.time() < deadline:
-                if _desired_ready(repo, merged[-1], agents, api_base, token):
-                    stage = publish_guard.stage_of(
-                        {**flags, "desired_generated": True})
-                    break
-                time.sleep(2.0)
-        elif wait == 0 or not (api_base and token):
-            desired["note"] = "not waited; run 'brainctl change status' to confirm"
     print(json.dumps({
         "stage": stage,
-        "change_id": merged[-1] if merged else
+        "commit": merged[-1] if merged else
         ((published[-1].get("head_sha") if published else None)),
         "paths": paths,
         "meta": meta,
         "env_loaded": env.get("loaded", []),
-        "desired": desired,
         "published": published,
         "reportable": publish_guard.is_complete(stage),
         "commits": [c.get("sha") for c in result.get("commits") or []],
     }, ensure_ascii=False, indent=1, default=str))
-    # fail-closed: 完了（DESIRED_GENERATED）または明示 dry-run のみ exit 0
-    return 0 if (args.dry_run or stage == "DESIRED_GENERATED") else 1
+    # fail-closed: 完了（MERGED）または明示 dry-run のみ exit 0
+    return 0 if (args.dry_run or stage == "MERGED") else 1
 
 
 def cmd_change_status(args) -> int:
@@ -171,7 +131,7 @@ def cmd_change_status(args) -> int:
     if not api_base or not token:
         print(json.dumps({
             "error": "API not configured (MUSE_BRAIN_API_BASE + admin/agent token)",
-            "change_id": sha, "rollout": "unknown"}))
+            "commit": sha, "rollout": "unknown"}))
         return 1
     result = change_status.rollout_status(repo, sha, agents, api_base, token)
     if args.pending:
@@ -210,11 +170,6 @@ def build_parser() -> argparse.ArgumentParser:
     pub.add_argument("--debounce", action="store_true",
                      help="15分デバウンスを守る（既定は即時 publish）")
     pub.add_argument("--debounce-minutes", type=float, default=None)
-    pub.add_argument("--wait", type=float, default=60.0,
-                     help="merge 後に desired 生成を待つ秒数（0 で待たない）")
-    pub.add_argument("--api-base", default=None)
-    pub.add_argument("--token-file", default=None,
-                     help="admin/agent token ファイル（argv に token を渡さない）")
     pub.set_defaults(func=cmd_change_publish)
 
     def _add_status_args(parser):

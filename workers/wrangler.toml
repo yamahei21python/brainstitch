@@ -15,11 +15,6 @@ binding = "DB"
 database_name = "brainstitch-sync"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 
-# KV は desired キャッシュのみ（GHA が desired:<agent> へ put する）
-[[kv_namespaces]]
-binding = "DESIRED_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
-
 # admin トークンは hash のみ secret で渡す（平文を書かない）:
 #   wrangler secret put ADMIN_TOKEN_SHA256
 # [vars] に秘密は置かない。

@@ -13,29 +13,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
+sys.path.insert(0, str(REPO_ROOT / "tests"))
 import client  # noqa: E402
 import client_core  # noqa: E402
+from test_client import make_deploy_repo  # noqa: E402
 
 
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-DESIRED = {
-    "schema": 1,
-    "commit": "abc1234",
-    "agent": "TestMuse",
-    "hooks": [{
-        "id": "muse-brain-heal", "poll_sec": 300,
-        "script_sha256": sha("heal"),
-    }],
-    "core_files": [{
-        "key": "AGENTS.md", "sha256": sha("agents"),
-        "method": "symlink", "source": "build/AGENTS.TestMuse.md",
-    }],
-    "scripts": [{"path": "tools-dist/hooks/tool.sh",
-                 "sha256": sha("tool v1")}],
-}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -70,13 +55,6 @@ class _Handler(BaseHTTPRequestHandler):
         if st.get("fail_code"):
             self._send(st["fail_code"], {"error": "boom"})
             return
-        if self.path.startswith("/v1/desired"):
-            etag = '"etag-test-1"'
-            if self.headers.get("If-None-Match") == etag:
-                self._send(304, headers={"ETag": etag})
-                return
-            self._send(200, st["desired"], headers={"ETag": etag})
-            return
         self._send(404, {"error": "not found"})
 
     def do_POST(self):  # noqa: N802
@@ -101,7 +79,7 @@ class _Server:
     def __init__(self, fail_code: int | None = None):
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.state = {
-            "desired": DESIRED, "requests": [], "posted": None,
+            "requests": [], "posted": None,
             "fail_code": fail_code,
         }
         self.thread = threading.Thread(
@@ -140,52 +118,36 @@ class TestClientApi(unittest.TestCase):
             repo=repo or Path("/nonexistent-repo"), home=self.home,
             timeout=5.0)
 
-    def test_fetch_desired_from_api_sends_bearer(self):
-        with _Server() as srv:
-            cfg = self._cfg(srv.base)
-            desired, source = client.fetch_desired(cfg)
-            self.assertEqual(source, "api")
-            self.assertEqual(desired["commit"], "abc1234")
-            req = srv.state["requests"][0]
-            self.assertEqual(req["authorization"], "Bearer tok-secret")
-            self.assertIn("agent=TestMuse", req["path"])
-
-    def test_etag_cache_sends_if_none_match_and_uses_304_cache(self):
-        with _Server() as srv:
-            cfg = self._cfg(srv.base)
-            first, source = client.fetch_desired(cfg)
-            self.assertEqual(source, "api")
-            self.assertEqual(first["commit"], "abc1234")
-            second, source2 = client.fetch_desired(cfg)
-            self.assertEqual(source2, "api")
-            self.assertEqual(second, first)
-            reqs = srv.state["requests"]
-            self.assertEqual(len(reqs), 2)
-            self.assertIsNone(reqs[0]["if_none_match"])
-            self.assertEqual(reqs[1]["if_none_match"], '"etag-test-1"')
-            self.assertTrue(reqs[0]["signature"].startswith("sha256="))
-            self.assertTrue(reqs[0]["timestamp"].isdigit())
-            self.assertGreaterEqual(len(reqs[0]["nonce"]), 16)
-            self.assertNotEqual(reqs[0]["nonce"], reqs[1]["nonce"])
-
-    def test_fetch_desired_falls_back_to_local_on_api_error(self):
-        with _Server(fail_code=500) as srv, tempfile.TemporaryDirectory() as td:
-            repo = Path(td)
-            (repo / "desired").mkdir()
-            (repo / "desired" / "TestMuse.json").write_text(
-                json.dumps(DESIRED), encoding="utf-8")
+    def test_fetch_desired_does_not_touch_network(self):
+        """desired は deploy clone のローカル生成。API へは問い合わせない。"""
+        with _Server() as srv, tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "deploy"
+            make_deploy_repo(repo)
             cfg = self._cfg(srv.base, repo=repo)
+            cfg.deploy_repo = repo
             desired, source = client.fetch_desired(cfg)
-            self.assertTrue(source.startswith("local:"), source)
+            self.assertTrue(source.startswith("deploy:"), source)
             self.assertEqual(desired["agent"], "TestMuse")
+            self.assertEqual(srv.state["requests"], [])
 
-    def test_fetch_desired_raises_without_fallback_and_hides_token(self):
-        with _Server(fail_code=401) as srv:
-            cfg = self._cfg(srv.base)
+    def test_fetch_desired_errors_without_deploy_repo(self):
+        cfg = self._cfg("http://127.0.0.1:1")
+        cfg.deploy_repo = Path("/nonexistent-deploy-repo")
+        with self.assertRaises(client.ClientError) as ctx:
+            client.fetch_desired(cfg)
+        self.assertIn("deploy repo not found", str(ctx.exception))
+        self.assertNotIn("tok-secret", str(ctx.exception))
+
+    def test_fetch_desired_unknown_agent_is_client_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "deploy"
+            make_deploy_repo(repo)
+            cfg = self._cfg("http://127.0.0.1:1", repo=repo)
+            cfg.deploy_repo = repo
+            cfg.agent = "GhostMuse"
             with self.assertRaises(client.ClientError) as ctx:
                 client.fetch_desired(cfg)
-            self.assertIn("HTTP 401", str(ctx.exception))
-            self.assertNotIn("tok-secret", str(ctx.exception))
+            self.assertIn("desired generation failed", str(ctx.exception))
 
     def test_report_status_posts_payload_without_token(self):
         with _Server() as srv:
@@ -240,7 +202,7 @@ class TestHttpSendTransport(unittest.TestCase):
         with mock.patch.object(client_core, "requests", fake), \
                 mock.patch("urllib.request.urlopen") as urlopen:
             code, headers, body = client._http_send(
-                "GET", "https://example.invalid/v1/desired?agent=X",
+                "GET", "https://example.invalid/v1/status?agent=X",
                 {"Authorization": "Bearer tok"}, None, 5.0)
         self.assertEqual((code, body), (200, b'{"ok": true}'))
         self.assertEqual(headers.get("ETag"), '"e1"')
@@ -253,7 +215,7 @@ class TestHttpSendTransport(unittest.TestCase):
         fake = self._fake_requests(status=404, body=b'{"error": "x"}')
         with mock.patch.object(client_core, "requests", fake):
             code, _headers, _body = client._http_send(
-                "GET", "https://example.invalid/v1/desired", {}, None, 5.0)
+                "GET", "https://example.invalid/v1/status", {}, None, 5.0)
         self.assertEqual(code, 404)
 
     def test_requests_network_error_normalized_without_token(self):
@@ -261,9 +223,9 @@ class TestHttpSendTransport(unittest.TestCase):
         with mock.patch.object(client_core, "requests", fake):
             with self.assertRaises(client.ClientError) as ctx:
                 client._http_send(
-                    "GET", "https://example.invalid/v1/desired?agent=X",
+                    "GET", "https://example.invalid/v1/status?agent=X",
                     {"Authorization": "Bearer tok-secret"}, None, 5.0)
-        self.assertIn("GET /v1/desired: network error", str(ctx.exception))
+        self.assertIn("GET /v1/status: network error", str(ctx.exception))
         self.assertNotIn("tok-secret", str(ctx.exception))
 
     def _redirect_fake(self, locations):
@@ -286,10 +248,10 @@ class TestHttpSendTransport(unittest.TestCase):
                   "If-None-Match": '"e1"', "Accept": "application/json"}
 
     def test_redirect_cross_origin_strips_auth_and_signature(self):
-        fake = self._redirect_fake(["https://other.invalid/v1/desired"])
+        fake = self._redirect_fake(["https://other.invalid/v1/status"])
         with mock.patch.object(client_core, "requests", fake):
             code, _h, _b = client._http_send(
-                "GET", "https://example.invalid/v1/desired?agent=X",
+                "GET", "https://example.invalid/v1/status?agent=X",
                 dict(self._SENSITIVE), None, 5.0)
         self.assertEqual(code, 200)
         first, second = fake.request.call_args_list
@@ -304,7 +266,7 @@ class TestHttpSendTransport(unittest.TestCase):
         fake = self._redirect_fake(["/v2/desired"])
         with mock.patch.object(client_core, "requests", fake):
             client._http_send(
-                "GET", "https://example.invalid/v1/desired",
+                "GET", "https://example.invalid/v1/status",
                 dict(self._SENSITIVE), None, 5.0)
         second = fake.request.call_args_list[1]
         self.assertIn("Authorization", second.kwargs["headers"])
@@ -313,14 +275,14 @@ class TestHttpSendTransport(unittest.TestCase):
     def test_network_error_hides_url_query_and_proxy(self):
         fake = self._fake_requests(
             exc="proxy http://user:pass@proxy.invalid:8080 failed for "
-                "https://example.invalid/v1/desired?agent=SecretAgent")
+                "https://example.invalid/v1/status?agent=SecretAgent")
         with mock.patch.object(client_core, "requests", fake):
             with self.assertRaises(client.ClientError) as ctx:
                 client._http_send(
-                    "GET", "https://example.invalid/v1/desired?agent=X",
+                    "GET", "https://example.invalid/v1/status?agent=X",
                     {}, None, 5.0)
         msg = str(ctx.exception)
-        self.assertIn("GET /v1/desired: network error", msg)
+        self.assertIn("GET /v1/status: network error", msg)
         for leaked in ("proxy.invalid", "SecretAgent", "user:pass",
                        "example.invalid"):
             self.assertNotIn(leaked, msg)
@@ -329,11 +291,16 @@ class TestHttpSendTransport(unittest.TestCase):
         with _Server() as srv, mock.patch.object(client_core, "requests", None):
             cfg = client.Config(
                 agent="TestMuse", api_base=srv.base, token="tok-secret",
-                repo=Path("/nonexistent-repo"),
                 home=Path(tempfile.mkdtemp()), timeout=5.0)
-            desired, source = client.fetch_desired(cfg)
-            self.assertEqual(source, "api")
-            self.assertEqual(desired["commit"], "abc1234")
+            status = {
+                "schema": 1, "agent": "TestMuse",
+                "reported_at": "2026-12-21T00:01:00Z",
+                "desired_commit": "abc1234", "desired_source": "deploy",
+                "conformance": "ok", "drifts": [],
+                "measured": {"scripts": [], "core_files": [], "hooks": []},
+            }
+            result = client.report_status(cfg, status, dry_run=False)
+            self.assertTrue(result["ok"])
 
 
 if __name__ == "__main__":

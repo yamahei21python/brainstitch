@@ -3,22 +3,12 @@
 // initialize / ping / tools/list / tools/call のみ実装し、
 // 応答は単一 JSON（SSE ストリームは使わない）。
 //
-// deps: { getDesired(agent), reportStatus(payload), checkConformance(agent),
-//         getStatusHistory(agent, limit) }
+// deps: { reportStatus(payload), getStatusHistory(agent, limit) }
 
 import { WORKER_VERSION } from "./version.js";
 // 認証・権限確認は呼び出し側（router）が済ませ、auth を渡す。
 
 export const MCP_TOOLS = [
-  {
-    name: "get_desired_state",
-    description: "agent の desired state（schema:1）を取得する",
-    inputSchema: {
-      type: "object",
-      properties: { agent: { type: "string" } },
-      required: ["agent"],
-    },
-  },
   {
     name: "report_status",
     description: "status（hash とメタデータのみ）を報告する",
@@ -26,15 +16,6 @@ export const MCP_TOOLS = [
       type: "object",
       properties: { status: { type: "object" } },
       required: ["status"],
-    },
-  },
-  {
-    name: "check_conformance",
-    description: "desired と最新 status をサーバ側で照合し乖離を返す",
-    inputSchema: {
-      type: "object",
-      properties: { agent: { type: "string" } },
-      required: ["agent"],
     },
   },
   {
@@ -100,12 +81,8 @@ export async function handleMcpMessage(message, deps) {
         const name = params?.name;
         const args = params?.arguments ?? {};
         switch (name) {
-          case "get_desired_state":
-            return rpcResult(id, toolText(await deps.getDesired(args.agent)));
           case "report_status":
             return rpcResult(id, toolText(await deps.reportStatus(args.status)));
-          case "check_conformance":
-            return rpcResult(id, toolText(await deps.checkConformance(args.agent)));
           case "get_status_history":
             return rpcResult(id, toolText(
               await deps.getStatusHistory(args.agent, args.limit ?? 20)));

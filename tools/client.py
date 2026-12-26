@@ -6,9 +6,9 @@ GitHub repo=正本 / GHA=バッチ / Cloudflare Workers=同期API に対して�
 Python 3.10+ 標準ライブラリのみで動く（他の AI / 素の cron からも実行可）。
 
 やること:
-  1. desired state（あるべき状態、schema:1/2）を取得する。
-     API (GET /v1/desired?agent=X) を優先し、失敗したらローカル repo の
-     desired JSON へフォールバックする。
+  1. desired state（あるべき状態、schema:1/2）を deploy clone（origin/main
+     専用の受信用 clone）からローカル生成する。git（deploy clone の HEAD）が
+     期待 hash の出所で、desired 取得のネットワーク依存は無い。
   2. ローカル実状態を計測する（スクリプト / コアファイル / hook スクリプトの
      sha256 と存在・symlink 状態。hook 登録一覧は取得可能な範囲のみ）。
   3. hash 照合で乖離（drift）を検知する。本文は一切扱わない。
@@ -30,7 +30,7 @@ Python 3.10+ 標準ライブラリのみで動く（他の AI / 素の cron か�
   client.py report   # check + POST /v1/status（--dry-run で表示のみ）
   client.py repair   # 修復計画を表示（--apply で実施）
 共通オプション: --env-file PATH --agent NAME --api-base URL --repo PATH
-                --home PATH --desired-file PATH --timeout SEC
+                --deploy-repo PATH --home PATH --timeout SEC
 """
 
 from __future__ import annotations
@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent", default=None)
     parser.add_argument("--api-base", default=None)
     parser.add_argument("--repo", type=Path, default=None)
+    parser.add_argument("--deploy-repo", type=Path, default=None)
     parser.add_argument("--home", type=Path, default=None)
-    parser.add_argument("--desired-file", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true",
                         help="report: 送信せず表示のみ / repair: 既定動作")
     parser.add_argument("--apply", action="store_true",
@@ -104,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
             cfg.api_base = args.api_base.rstrip("/")
         if args.repo:
             cfg.repo = args.repo
+        if args.deploy_repo:
+            cfg.deploy_repo = args.deploy_repo
         if args.home:
             cfg.home = args.home
-        if args.desired_file:
-            cfg.desired_file = args.desired_file
 
         desired, status, drifts = run_check(cfg)
 

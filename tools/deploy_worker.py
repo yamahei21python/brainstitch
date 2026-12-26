@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Workers（Cloudflare）のセットアップ・デプロイ補助。
 
-実アカウント ID・D1/KV ID・secret は repo に書かない。--d1-id / --kv-id /
+実アカウント ID・D1 ID・secret は repo に書かない。--d1-id /
 --admin-token-file を渡し、一時 workdir に実 ID 入り wrangler.toml を
 生成して wrangler を実行する。既定は dry-run（コマンド計画の表示のみ）で、
 --apply 指定時だけ実際に実行する。token の値・hash は出力しない。
@@ -14,12 +14,11 @@ dirty な worktree からの --apply は、記録の commit が実デプロイ�
 表さなくなるため既定で拒否する（--allow-dirty で明示許可、記録に残る）。
 
 使い方:
-  python3 tools/deploy_worker.py --d1-id ID --kv-id ID \
+  python3 tools/deploy_worker.py --d1-id ID \
       --admin-token-file ~/.config/brainstitch/admin.token
   python3 tools/deploy_worker.py ... --apply
-  # 事前に D1/KV を作る場合:
-  python3 tools/deploy_worker.py --provision-d1 brainstitch-sync \
-      --provision-kv brainstitch-desired
+  # 事前に D1 を作る場合:
+  python3 tools/deploy_worker.py --provision-d1 brainstitch-sync
 """
 from __future__ import annotations
 
@@ -38,7 +37,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 D1_PLACEHOLDER = "REPLACE_WITH_D1_DATABASE_ID"
-KV_PLACEHOLDER = "REPLACE_WITH_KV_NAMESPACE_ID"
 _ID_RE = re.compile(r"^[0-9a-fA-F-]{16,64}$")
 _VERSION_RE = re.compile(
     r'export const WORKER_VERSION\s*=\s*"(\d+\.\d+\.\d+)"')
@@ -117,20 +115,20 @@ def read_admin_hash(token_file: Path) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def render_wrangler_toml(text: str, d1_id: str, kv_id: str,
+def render_wrangler_toml(text: str, d1_id: str,
                          worker_name: str | None = None) -> str:
-    if not _ID_RE.match(d1_id or "") or not _ID_RE.match(kv_id or ""):
-        raise ValueError("d1_id / kv_id must be UUID-like hex ids")
-    if D1_PLACEHOLDER not in text or KV_PLACEHOLDER not in text:
+    if not _ID_RE.match(d1_id or ""):
+        raise ValueError("d1_id must be UUID-like hex ids")
+    if D1_PLACEHOLDER not in text:
         raise ValueError("wrangler.toml placeholders not found")
-    out = text.replace(D1_PLACEHOLDER, d1_id).replace(KV_PLACEHOLDER, kv_id)
+    out = text.replace(D1_PLACEHOLDER, d1_id)
     if "preview_urls" not in out:
         lines = out.splitlines()
         idx = next((i for i, l in enumerate(lines)
                     if l.lstrip().startswith("[")), len(lines))
         lines.insert(idx, "preview_urls = false")
         out = "\n".join(lines) + "\n"
-    if D1_PLACEHOLDER in out or KV_PLACEHOLDER in out:
+    if D1_PLACEHOLDER in out:
         raise ValueError("placeholder still remains after substitution")
     if worker_name is not None:
         if not re.match(r"^[a-z0-9][a-z0-9-]{0,62}$", worker_name):
@@ -167,7 +165,7 @@ def _run(cmd: list[str], stdin_text: str | None, timeout: int,
     return proc.stdout
 
 
-def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
+def deploy(repo: Path, d1_id: str, admin_token_file: Path,
            apply: bool = False, wrangler_bin: str = "wrangler",
            workdir: Path | None = None, timeout: int = 300,
            staging: bool = False, deploy_log: Path | None = None,
@@ -179,7 +177,7 @@ def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
     worker_name = base_name.group(1) if base_name else "brainstitch-sync"
     if staging:
         worker_name = f"{worker_name}-staging"
-    toml_text = render_wrangler_toml(source_toml, d1_id, kv_id,
+    toml_text = render_wrangler_toml(source_toml, d1_id,
                                      worker_name=worker_name)
     admin_hash = read_admin_hash(admin_token_file)
     db_name = "brainstitch-sync"
@@ -242,7 +240,7 @@ def deploy(repo: Path, d1_id: str, kv_id: str, admin_token_file: Path,
             own_tmp.cleanup()
 
 
-def rollback(repo: Path, d1_id: str, kv_id: str, apply: bool = False,
+def rollback(repo: Path, d1_id: str, apply: bool = False,
              wrangler_bin: str = "wrangler", workdir: Path | None = None,
              timeout: int = 300, staging: bool = False,
              deploy_log: Path | None = None) -> dict:
@@ -254,7 +252,7 @@ def rollback(repo: Path, d1_id: str, kv_id: str, apply: bool = False,
     worker_name = base_name.group(1) if base_name else "brainstitch-sync"
     if staging:
         worker_name = f"{worker_name}-staging"
-    toml_text = render_wrangler_toml(source_toml, d1_id, kv_id,
+    toml_text = render_wrangler_toml(source_toml, d1_id,
                                      worker_name=worker_name)
     state = git_state(repo)
     log_path = Path(deploy_log).expanduser() if deploy_log else default_deploy_log()
@@ -297,7 +295,6 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Cloudflare Workers deploy 補助")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent))
     ap.add_argument("--d1-id", default="")
-    ap.add_argument("--kv-id", default="")
     ap.add_argument("--admin-token-file", type=Path, default=None)
     ap.add_argument("--wrangler-bin", default="wrangler")
     ap.add_argument("--apply", action="store_true")
@@ -314,20 +311,15 @@ def main(argv=None) -> int:
                          "（記録に dirty=true が残る）")
     ap.add_argument("--provision-d1", default=None,
                     help="D1 database 名を作成（wrangler d1 create）")
-    ap.add_argument("--provision-kv", default=None,
-                    help="KV namespace 名を作成（wrangler kv namespace create）")
     args = ap.parse_args(argv)
 
-    if args.provision_d1 or args.provision_kv:
+    if args.provision_d1:
         try:
             if not args.apply:
                 cmds = []
                 if args.provision_d1:
                     cmds.append(["wrangler", "d1", "create",
                                  args.provision_d1])
-                if args.provision_kv:
-                    cmds.append(["wrangler", "kv", "namespace", "create",
-                                 args.provision_kv])
                 print(json.dumps({"apply": False, "commands": cmds},
                                  ensure_ascii=False, indent=2))
                 return 0
@@ -335,9 +327,6 @@ def main(argv=None) -> int:
             if args.provision_d1:
                 outputs.append(_run(["wrangler", "d1", "create",
                                      args.provision_d1], None, args.timeout))
-            if args.provision_kv:
-                outputs.append(_run(["wrangler", "kv", "namespace", "create",
-                                     args.provision_kv], None, args.timeout))
         except RuntimeError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False),
                   file=sys.stderr)
@@ -348,15 +337,14 @@ def main(argv=None) -> int:
         return 0
 
     if args.rollback:
-        missing_rb = [name for name, val in (("--d1-id", args.d1_id),
-                                             ("--kv-id", args.kv_id))
+        missing_rb = [name for name, val in (("--d1-id", args.d1_id),)
                       if not val]
         if missing_rb:
             print(json.dumps({"error": f"missing {', '.join(missing_rb)}"},
                              ensure_ascii=False), file=sys.stderr)
             return 2
         try:
-            rb = rollback(Path(args.repo), args.d1_id, args.kv_id,
+            rb = rollback(Path(args.repo), args.d1_id,
                           apply=args.apply, wrangler_bin=args.wrangler_bin,
                           timeout=args.timeout, staging=args.staging,
                           deploy_log=args.deploy_log)
@@ -367,7 +355,6 @@ def main(argv=None) -> int:
         print(json.dumps(rb, ensure_ascii=False, indent=2))
         return 0
     missing = [name for name, val in (("--d1-id", args.d1_id),
-                                      ("--kv-id", args.kv_id),
                                       ("--admin-token-file",
                                        args.admin_token_file))
                if not val]
@@ -376,7 +363,7 @@ def main(argv=None) -> int:
                          ensure_ascii=False), file=sys.stderr)
         return 2
     try:
-        result = deploy(Path(args.repo), args.d1_id, args.kv_id,
+        result = deploy(Path(args.repo), args.d1_id,
                         args.admin_token_file, apply=args.apply,
                         wrangler_bin=args.wrangler_bin,
                         timeout=args.timeout, staging=args.staging,

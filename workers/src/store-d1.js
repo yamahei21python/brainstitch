@@ -1,9 +1,8 @@
-// 本番 store: 書込は D1、desired は KV キャッシュのみ（無料枠前提）。
-// desired の投入は GHA 側が KV key `desired:<agent>` へ JSON を put する。
+// 本番 store: 書込は D1 のみ（無料枠前提）。desired は保持しない
+// （deploy clone のローカル生成が正本）。
 
 export function createD1Store(env) {
   const db = env.DB;
-  const kv = env.DESIRED_KV;
 
   return {
     async findAgentByTokenHash(hash) {
@@ -108,31 +107,6 @@ export function createD1Store(env) {
         .prepare("DELETE FROM request_nonces WHERE expires_at < ?")
         .bind(beforeEpoch)
         .run();
-    },
-
-    async getDesired(agent) {
-      if (!kv) return null;
-      const text = await kv.get(`desired:${agent}`);
-      if (!text) return null;
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return null;
-      }
-      // content-addressable blob ポインタ {"$blob":"<sha256>"} を解決する
-      if (parsed && typeof parsed === "object"
-          && typeof parsed.$blob === "string"
-          && /^[0-9a-f]{64}$/.test(parsed.$blob)) {
-        const blobText = await kv.get(`desired-blob:${parsed.$blob}`);
-        if (!blobText) return null;
-        try {
-          return JSON.parse(blobText);
-        } catch {
-          return null;
-        }
-      }
-      return parsed;
     },
 
     async consumeRateLimit(agent, windowSec, limit, nowEpoch) {

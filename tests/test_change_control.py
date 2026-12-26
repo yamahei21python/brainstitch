@@ -13,6 +13,7 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
+sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import brainctl  # noqa: E402
 import change_policy  # noqa: E402
@@ -22,6 +23,7 @@ import repo_paths  # noqa: E402
 import repo_sync  # noqa: E402
 import sync_daemon  # noqa: E402
 from brain_common import load_yaml  # noqa: E402
+from test_client import make_deploy_repo  # noqa: E402
 
 
 def _git(repo: Path, *args) -> str:
@@ -94,9 +96,14 @@ class PublishGuardTest(IsolatedEnvTestCase):
         self.assertEqual(
             publish_guard.stage_of({"pushed": True, "pr_created": True,
                                     "merged": True}), "MERGED")
-        self.assertFalse(publish_guard.is_complete("MERGED"))
-        self.assertTrue(publish_guard.is_complete(
-            "DESIRED_GENERATED"))
+        # 完了は MERGED 到達（DESIRED_GENERATED は廃止）
+        self.assertTrue(publish_guard.is_complete("MERGED"))
+        self.assertFalse(publish_guard.is_complete("PR_CREATED"))
+        self.assertNotIn("DESIRED_GENERATED", publish_guard.STAGES)
+        self.assertEqual(
+            publish_guard.stage_of({"pushed": True, "pr_created": True,
+                                    "merged": True,
+                                    "desired_generated": True}), "MERGED")
 
     def test_verify_pr_requires_number_and_url(self):
         with self.assertRaises(publish_guard.PublishError) as ctx:
@@ -443,25 +450,25 @@ class RolloutStatusTest(IsolatedEnvTestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-qm", "c2")
             c2 = _git(repo, "rev-parse", "HEAD")
-            desired = {"core_files": [{"key": "USER.md", "sha256": "f" * 64}]}
+            expected = {"USER.md": "f" * 64}
             # pending
             self.assertEqual(change_status.derive_agent_state(
-                repo, c1, ["USER.md"], None, desired)["state"], "pending")
+                repo, c1, ["USER.md"], None, expected)["state"], "pending")
             # stale: agent は c1 を見ているが対象は c2
             st = {"desired_commit": c1, "conformance": "ok",
                   "core_hashes": {"USER.md": "f" * 64}}
             self.assertEqual(change_status.derive_agent_state(
-                repo, c2, ["USER.md"], st, desired)["state"], "stale")
+                repo, c2, ["USER.md"], st, expected)["state"], "stale")
             # fetched: c2 を保持（revision 飛ばしでも祖先関係で含む）だが hash 不一致
             st2 = {"desired_commit": c2, "conformance": "drift",
                    "core_hashes": {"USER.md": "e" * 64}}
             self.assertEqual(change_status.derive_agent_state(
-                repo, c1, ["USER.md"], st2, desired)["state"], "fetched")
+                repo, c1, ["USER.md"], st2, expected)["state"], "fetched")
             # materialized: 祖先関係 OK + hash 一致
             st3 = {"desired_commit": c2, "conformance": "ok",
                    "core_hashes": {"USER.md": "f" * 64}}
             res = change_status.derive_agent_state(
-                repo, c1, ["USER.md"], st3, desired)
+                repo, c1, ["USER.md"], st3, expected)
             self.assertEqual(res["state"], "materialized")
             self.assertEqual(res["verified_keys"], ["USER.md"])
 
@@ -474,12 +481,82 @@ class RolloutStatusTest(IsolatedEnvTestCase):
             c1 = _git(repo, "rev-parse", "HEAD")
             st = {"desired_commit": c1, "conformance": "ok",
                   "core_hashes": {"USER.md": "f" * 64}}
-            desired = {"core_files": []}
             res = change_status.derive_agent_state(
-                repo, c1, ["USER.md"], st, desired)
+                repo, c1, ["USER.md"], st, {})
             self.assertEqual(res["state"], "fetched")
             self.assertTrue(any("desired missing key" in r
                                 for r in res["reasons"]))
+
+    def test_unavailable_expected_hashes_is_not_materialized(self):
+        # desired 取得が空振り（期待 hash 未計算）でも偽 drift にせず未検証扱い
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(Path(tmp))
+            (repo / "a").write_text("1\n")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-qm", "c1")
+            c1 = _git(repo, "rev-parse", "HEAD")
+            st = {"desired_commit": c1, "conformance": "ok",
+                  "core_hashes": {"USER.md": "f" * 64}}
+            res = change_status.derive_agent_state(
+                repo, c1, ["USER.md"], st, None)
+            self.assertEqual(res["state"], "fetched")
+            self.assertTrue(any("unavailable" in r for r in res["reasons"]))
+
+    def test_expected_hashes_render_at_target_commit(self):
+        """期待 hash は対象 SHA を手元 repo で render して計算する。"""
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_deploy_repo(Path(tmp) / "repo")
+            c1 = _git(repo, "rev-parse", "HEAD")
+            (repo / "agents" / "TestMuse" / "SOUL.md").write_text("# soul v2\n")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-qm", "c2")
+            c2 = _git(repo, "rev-parse", "HEAD")
+            with change_status.render_worktree(repo, c1) as wt:
+                hashes_c1 = change_status.expected_core_hashes(wt, "TestMuse")
+            with change_status.render_worktree(repo, c2) as wt:
+                hashes_c2 = change_status.expected_core_hashes(wt, "TestMuse")
+            v1 = hashlib.sha256(b"# soul\n").hexdigest()
+            v2 = hashlib.sha256(b"# soul v2\n").hexdigest()
+            self.assertEqual(hashes_c1["SOUL.md"], v1)
+            self.assertEqual(hashes_c2["SOUL.md"], v2)
+            self.assertNotEqual(hashes_c1["USER.md"], None)
+            # 不明な commit は None（未検証扱い）
+            with change_status.render_worktree(repo, "0" * 40) as wt:
+                self.assertIsNone(wt)
+                self.assertIsNone(
+                    change_status.expected_core_hashes(wt, "TestMuse"))
+
+    def test_rollout_status_uses_local_render_not_desired_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_deploy_repo(Path(tmp) / "repo")
+            (repo / "agents" / "TestMuse" / "SOUL.md").write_text("# soul v2\n")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-qm", "c2")
+            c2 = _git(repo, "rev-parse", "HEAD")
+            with change_status.render_worktree(repo, c2) as wt:
+                expected = change_status.expected_core_hashes(wt, "TestMuse")
+            paths_called = []
+
+            def fake_api_get(api_base, token, path):
+                paths_called.append(path)
+                if not path.startswith("/v1/status"):
+                    raise AssertionError(f"unexpected API call: {path}")
+                return {"statuses": [{
+                    "desired_commit": c2, "conformance": "ok",
+                    "reported_at": "2026-12-26T00:00:00Z",
+                    "core_hashes": {"SOUL.md": expected["SOUL.md"]},
+                }]}
+
+            with mock.patch.object(change_status, "_api_get", fake_api_get):
+                res = change_status.rollout_status(
+                    repo, c2, ["TestMuse"], "http://x", "tok")
+            self.assertEqual(res["rollout"], "complete")
+            self.assertEqual(res["agents"][0]["state"], "materialized")
+            self.assertNotIn("change_id", res)
+            # status 照会のみ（desired 取得 API は呼ばない）
+            self.assertEqual(len(paths_called), 1)
+            self.assertTrue(paths_called[0].startswith("/v1/status"))
 
     def test_rollout_status_does_not_hide_bad_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -524,8 +601,11 @@ class BrainctlTest(IsolatedEnvTestCase):
         ap = brainctl.build_parser()
         with self.assertRaises(SystemExit):
             ap.parse_args(self.REQUIRED + ["--token", "leak"])
-        args = ap.parse_args(self.REQUIRED + ["--token-file", "/tmp/x"])
-        self.assertEqual(args.token_file, "/tmp/x")
+        # publish は desired 待ち/dispatch 廃止に伴い API トークン不要
+        with self.assertRaises(SystemExit):
+            ap.parse_args(self.REQUIRED + ["--token-file", "/tmp/x"])
+        with self.assertRaises(SystemExit):
+            ap.parse_args(self.REQUIRED + ["--wait", "10"])
 
     def test_load_api_token_file_and_env_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -550,12 +630,8 @@ class BrainctlTest(IsolatedEnvTestCase):
             "--approval", "auto", "--urgency", "normal", "--repo", "/nonexistent"])
         self.assertEqual(rc, 2)
 
-    def test_desired_ready_rejects_empty_agents(self):
-        self.assertFalse(brainctl._desired_ready(
-            Path("."), "a" * 40, [], "http://x", "tok"))
-
-    def test_publish_exit_code_only_zero_on_desired_generated(self):
-        # dry-run は 0、それ以外で DESIRED_GENERATED 未達は 1
+    def test_publish_exit_code_only_zero_on_merged(self):
+        # dry-run は 0、それ以外で MERGED 未達は 1
         with tempfile.TemporaryDirectory() as tmp:
             repo = _init_repo(Path(tmp) / "repo")
             (repo / "USER.md").write_text("x\n")
@@ -897,12 +973,10 @@ class RepoPublishStageTest(IsolatedEnvTestCase):
 
 
 class WorkflowAndValidateTest(IsolatedEnvTestCase):
-    def test_publish_desired_triggers_on_main_push(self):
-        data = load_yaml(REPO_ROOT / ".github/workflows/publish-desired.yml")
-        triggers = data.get("on", data.get(True))
-        self.assertIn("push", triggers)
-        self.assertEqual(triggers["push"]["branches"], ["main"])
-        self.assertIn("workflow_dispatch", triggers)
+    def test_publish_desired_workflow_removed(self):
+        # desired は deploy clone のローカル生成が正本のため KV 配布 workflow は廃止
+        self.assertFalse(
+            (REPO_ROOT / ".github/workflows/publish-desired.yml").exists())
 
     def test_legacy_user_copy_flagged_when_root_exists(self):
         from validate import Result, validate_legacy_user_copies
