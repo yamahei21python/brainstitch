@@ -256,6 +256,13 @@ class PublishTokenHygieneTest(unittest.TestCase):
             self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.extraHeader")
             self.assertIn("AUTHORIZATION: basic ",
                           env["GIT_CONFIG_VALUE_0"])
+            # env の認証情報が app.token() の戻り値であること
+            # （メソッド自体を渡す回帰の検出）
+            import base64
+            basic = env["GIT_CONFIG_VALUE_0"].split("basic ", 1)[1]
+            self.assertEqual(
+                base64.b64decode(basic).decode(),
+                f"x-access-token:{token}")
 
 
 class ValidateBeforeCommitTest(unittest.TestCase):
