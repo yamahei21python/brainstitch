@@ -118,7 +118,7 @@ class TestSkillsCanonical(unittest.TestCase):
         is_instance = (REPO_ROOT / "config" / "brain.yaml").is_file()
         if not is_instance:
             # 公開repoの実測固定値（回帰検出用）
-            self.assertEqual(result["skills_count"], 26)
+            self.assertEqual(result["skills_count"], 27)
             self.assertEqual(result["tools_dist_skills"], [])
             self.assertEqual(result["undeclared_duplicate_groups"], [])
             # config/brain.yaml が無いため認可リストは空。skill.yaml 側の

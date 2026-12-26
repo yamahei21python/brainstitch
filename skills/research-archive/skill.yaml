@@ -1,0 +1,9 @@
+name: "research-archive"
+title: "Research Archive (imozuru amendment)"
+description: "Save-format, Box sync, seal and audit layer for imozuru research: topic.json state, manifest/archive-log ledgers, catalog, and upload-only diff sync to Box without deletion."
+category: "Research"
+include_in_prompt: false
+amends:
+  skill: imozuru
+  reviewed_revision: ec31e81c271712650cfbf56c4f6114b9dd76667c9607fea2aadf81cb54922057
+license: Apache-2.0
