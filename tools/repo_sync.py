@@ -203,7 +203,7 @@ def publish(repo: Path, commits: list[dict], lane: str, agent: str,
     # origin は token 無し URL のことがあるため、token 無し URL＋認証は
     # 環境変数（http.extraHeader）で渡して push する。token は URL・argv・
     # plan・ログ・例外に出さない（_git がマスクする）。
-    token = _guard("TOKEN_MISSING", lambda: app.token)
+    token = _guard("TOKEN_MISSING", lambda: app.token())
     if not token or not app.repo_slug:
         err = publish_guard.PublishError(
             "publish: App token or repo_slug unavailable", code="TOKEN_MISSING",

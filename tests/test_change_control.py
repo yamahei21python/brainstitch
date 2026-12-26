@@ -807,11 +807,13 @@ class RepoPublishStageTest(IsolatedEnvTestCase):
 
     class _App:
         def __init__(self, sha, fail_at):
-            self.token = "tok"
             self.repo_slug = "o/r"
             self.dry_run = False
             self.sha = sha
             self.fail_at = fail_at
+
+        def token(self):
+            return "tok"
 
         def api(self, method, path, body=None):
             if "/git/ref/heads/" in path:
