@@ -13,8 +13,8 @@ frontmatter）が正本であり、本ファイルはその索引である。
 
 | 場所 | 物 | 出所の表示 | ライセンス |
 |---|---|---|---|
-| `skills/last30days/`（214 ファイル） | last30days skill v5.1.0 | `SKILL.md` frontmatter に上流リポジトリ URL・作者 | MIT（frontmatter 宣言、ライセンス文 `LICENSE` 同梱）。ローカル改変は `LOCAL_NOTES.md` に記録 |
-| `skills/muse-xkit/`（23 ファイル） | muse-xkit | `README.md` / `pyproject.toml` に上流リポジトリ URL | MIT（`LICENSE` 同梱）。ローカルルールは `LOCAL_NOTES.md` |
+| `skills/last30days/`（214 ファイル） | last30days skill v5.1.2 | `SKILL.md` frontmatter に上流リポジトリ URL・作者 | MIT（frontmatter 宣言、ライセンス文 `LICENSE` 同梱）。ローカル改変は `LOCAL_NOTES.md` に記録 |
+| `skills/muse-xkit/`（24 ファイル） | muse-xkit v3.0.1 | `README.md` / `pyproject.toml` に上流リポジトリ URL | MIT（`LICENSE` 同梱）。ローカルルールは `LOCAL_NOTES.md` |
 | `skills/imozuru/`（36 ファイル） | imozuru v2.3.3 | `UPSTREAM.md` に上流 URL・導入 commit・導入日 | MIT（`UPSTREAM.md` 明記、ライセンス文 `LICENSE` 同梱）。上流無改変コピー＋追加は `UPSTREAM.md` と `skill.yaml` のみ |
 
 ## 外部ソフトウェアへの依存（同梱はしていないが導入時に取得する）

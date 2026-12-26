@@ -18,9 +18,22 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 XKIT = os.path.join(ROOT, "scripts", "xkit.py")
-VERSION = "2.9.1"
+VERSION = "3.0.1"
 MAX_OUTPUT = 100_000  # chars returned to the client per tool call
 MAX_MESSAGE = 1_000_000  # max Content-Length frame accepted on stdin (bytes)
+OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "schema_version": {"type": "integer"},
+        "command": {"type": "string"},
+        "ok": {"type": "boolean"},
+        "channel": {"type": ["string", "null"]},
+        "elapsed_seconds": {"type": "number"},
+    },
+    "required": ["schema_version", "command", "ok", "channel",
+                 "elapsed_seconds"],
+    "additionalProperties": True,
+}
 JSON_OPTION = {
     "type": "boolean", "default": False,
     "description": "Return CLI JSON as structuredContent and JSON text. "
@@ -78,7 +91,6 @@ TOOLS = {
         lambda a: (["scrape",
                     "--count", str(_clamp(a.get("count"), 1, 200, 20))]
                    + (["--include-replies"] if a.get("include_replies") else [])
-                   + (["--json"] if a.get("json") is True else [])
                    + ["--", _str(a.get("handle"))],
                    None), 300),
     "xkit_search": (
@@ -90,7 +102,6 @@ TOOLS = {
         ["query"],
         lambda a: (["search",
                     "--count", str(_clamp(a.get("count"), 1, 50, 10))]
-                   + (["--json"] if a.get("json") is True else [])
                    + ["--", _str(a.get("query"))], None), 300),
     "xkit_trends": (
         "X trending topics with volumes and rank deltas; region is a "
@@ -185,8 +196,10 @@ def tool_list():
         out.append({
             "name": name,
             "description": desc,
-            "inputSchema": {"type": "object", "properties": props,
+            "inputSchema": {"type": "object",
+                            "properties": {**props, "json": JSON_OPTION},
                             "required": required},
+            "outputSchema": OUTPUT_SCHEMA,
         })
     return out
 
@@ -200,8 +213,6 @@ def call_tool(name, args):
         args = {}
     _desc, props, required, build, timeout = spec
     if "json" in args:
-        if "json" not in props:
-            return f"{name} does not support json", True
         if not isinstance(args["json"], bool):
             return "bad arguments: json must be a boolean", True
     for field in required:
@@ -209,6 +220,8 @@ def call_tool(name, args):
             return f"missing required argument: {field}", True
     try:
         argv, stdin_text = build(args)
+        if args.get("json") is True:
+            argv = [argv[0], "--json"] + argv[1:]
     except Exception as e:
         return f"bad arguments: {e}", True
     try:
