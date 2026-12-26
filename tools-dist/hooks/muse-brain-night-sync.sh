@@ -31,11 +31,19 @@ mkdir -p "$STATE"
 if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then
   silent "dry run: night-sync skipped" '{}'; exit 0
 fi
+# 受信用 deploy clone（origin/main 専用）。authoring clone の dirty/ahead と独立。
+DEPLOY_REPO="${MUSE_BRAIN_DEPLOY_REPO:-$HOME/muse-brain-deploy}"
+# deploy clone 未作成の単一clone環境では authoring clone へフォールバック
+# （分離移行手順は docs/change-control.md）。
+if [ ! -d "$DEPLOY_REPO" ]; then
+  echo "deploy clone missing: $DEPLOY_REPO (fallback to $REPO)" >> "$STATE/night-sync.log"
+  DEPLOY_REPO="$REPO"
+fi
 # スロット判定・再試行は night_sync.py 側（state は $STATE 配下）。
 [ -n "${MUSE_BRAIN_REPO_SLUG:-}" ] && export MUSE_BRAIN_REPO_SLUG
 OUT=$(MUSE_BRAIN_APP_ID="$APP_ID" \
   MUSE_BRAIN_INSTALLATION_ID="$INSTALLATION_ID" \
-  "$PY" "$REPO/tools/night_sync.py" --repo "$REPO" --agent "$AGENT" \
+  "$PY" "$DEPLOY_REPO/tools/night_sync.py" --repo "$DEPLOY_REPO" --agent "$AGENT" \
     --state-dir "$STATE" \
   2>>"$STATE/night-sync.log")
 echo "$OUT" >> "$STATE/night-sync.log"

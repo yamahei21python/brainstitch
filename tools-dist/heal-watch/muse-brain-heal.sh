@@ -6,7 +6,9 @@
 set -uo pipefail
 source "$HATCH_HOOK_RUNTIME"
 export TZ=Asia/Tokyo
-REPO="${MUSE_BRAIN_REPO:-$HOME/muse-brain-curator}"
+DEPLOY_REPO="${MUSE_BRAIN_DEPLOY_REPO:-$HOME/muse-brain-deploy}"
+REPO="$DEPLOY_REPO"
+if [ ! -d "$REPO" ]; then REPO="${MUSE_BRAIN_REPO:-$HOME/muse-brain-curator}"; fi
 AGENT="${MUSE_BRAIN_AGENT:-example-agent}"
 STATE="$HOME/hooks/state/muse-brain-heal"
 mkdir -p "$STATE"

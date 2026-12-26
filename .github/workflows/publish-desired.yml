@@ -4,6 +4,10 @@ name: publish-desired
 # instance 側で CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID /
 # BRAIN_D1_ID / BRAIN_KV_ID を設定した場合だけ実行される。
 on:
+  # main 反映で即時生成（旧: 6時間 schedule のみで最大6時間遅れていた）。
+  # push は壊れた desired を出さないよう validate とテストは別 workflow 側で担保済み。
+  push:
+    branches: [main]
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:

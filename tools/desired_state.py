@@ -135,6 +135,8 @@ def build_desired_state(repo: Path, agent: str,
         "schema": SCHEMA,
         "agent": agent,
         "commit": commit,
+        # change_id は merged commit sha そのもの（連番 revision は使わない）
+        "change_id": commit,
         "dirty": dirty,
         "hooks": hook_rows,
         "scripts": scripts,

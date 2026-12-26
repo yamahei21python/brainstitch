@@ -61,7 +61,7 @@ function isOptionalString(v, max = 512) {
 
 export const STATUS_FIELDS = new Set([
   "schema", "agent", "reported_at", "desired_commit", "desired_source",
-  "conformance", "drifts", "measured", "client",
+  "conformance", "drifts", "measured", "client", "core_hashes",
 ]);
 export const DRIFT_FIELDS = new Set([
   "kind", "target", "reason", "expected_sha256", "actual_sha256",
@@ -81,7 +81,7 @@ export const DRIFT_PROPOSAL_FIELDS = new Set([
   "agent", "kind", "target", "proposed_sha256", "reason",
 ]);
 export const DESIRED_FIELDS = new Set([
-  "schema", "agent", "commit", "dirty", "generated_at",
+  "schema", "agent", "commit", "change_id", "dirty", "generated_at",
   "hooks", "core_files", "scripts",
 ]);
 export const DESIRED_HOOK_FIELDS = new Set([
@@ -172,6 +172,22 @@ function validateMeasured(measured) {
   return null;
 }
 
+function validateCoreHashes(hashes) {
+  if (hashes === undefined || hashes === null) return null;
+  if (typeof hashes !== "object" || Array.isArray(hashes)) {
+    return "core_hashes must be an object";
+  }
+  const entries = Object.entries(hashes);
+  if (entries.length > MAX_ITEMS) return "core_hashes too many entries";
+  for (const [key, value] of entries) {
+    if (!isNonEmptyString(key, 512)) return "core_hashes key invalid";
+    if (value !== null && value !== undefined && !isSha256(value)) {
+      return `core_hashes[${key}] invalid`;
+    }
+  }
+  return null;
+}
+
 /** POST /v1/status の payload 検証。問題なければ null、あれば理由文字列。 */
 export function validateStatusPayload(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -198,7 +214,9 @@ export function validateStatusPayload(payload) {
       return "client.version/platform invalid";
     }
   }
-  return validateDrifts(payload.drifts ?? []) ?? validateMeasured(payload.measured);
+  return validateDrifts(payload.drifts ?? [])
+    ?? validateMeasured(payload.measured)
+    ?? validateCoreHashes(payload.core_hashes);
 }
 
 /** POST /v1/drift-proposal の payload 検証。 */
@@ -239,6 +257,9 @@ export function validateDesired(desired) {
   if (![1, 2].includes(desired.schema)) return "desired.schema must be 1 or 2";
   if (!isAgentName(desired.agent)) return "desired.agent invalid";
   if (!isNonEmptyString(desired.commit, 128)) return "desired.commit invalid";
+  if (!isOptionalString(desired.change_id, 128)) {
+    return "desired.change_id invalid";
+  }
   if (!isOptionalBool(desired.dirty)) return "desired.dirty invalid";
   if (!isOptionalString(desired.generated_at, 64)) {
     return "desired.generated_at invalid";

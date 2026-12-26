@@ -422,11 +422,34 @@ def license_errors(repo: Path) -> list[str]:
     return errors
 
 
+def validate_legacy_user_copies(repo: Path, res: Result) -> None:
+    """agents/<agent>/USER.md は旧コピー。root USER.md が正本。
+
+    root USER.md が存在する instance では、agent 側コピーが正本と一致しない
+    限り error（どちらが正本か迷う状態を機械的に排除する）。
+    """
+    root = repo / "USER.md"
+    if not root.is_file():
+        return
+    canonical = root.read_bytes()
+    agents = repo / "agents"
+    if not agents.is_dir():
+        return
+    for path in sorted(agents.glob("*/USER.md")):
+        if path.is_file() and path.read_bytes() != canonical:
+            rel = path.relative_to(repo).as_posix()
+            # 移行期は warning（既存 repo の publish を一斉に止めない）。
+            res.warn(
+                f"{rel}: legacy USER.md copy differs from root USER.md "
+                "(root USER.md is canonical; sync or remove the copy)")
+
+
 def validate_repo(repo: Path, repo_only: bool = False, agent: str = "example-agent") -> Result:
     res = Result()
     repo = Path(repo)
     for e in ownership_errors(repo, agent):
         res.err(e)
+    validate_legacy_user_copies(repo, res)
     brain = {}
     if (repo / "config" / "brain.yaml").is_file():
         brain = load_yaml(repo / "config" / "brain.yaml") or {}

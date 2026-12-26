@@ -178,6 +178,12 @@ def detect_drift(desired: dict, measured: dict) -> list[dict]:
 
 def build_status(cfg: Config, desired: dict, desired_source: str,
                  measured: dict, drifts: list[dict]) -> dict:
+    # 変更制御 ACK 用: ホーム固定パスの現物 hash を key→sha256 で併記する
+    # （本文は載せない。既存 status_reports を拡張するだけで新しい ACK 基盤は作らない）。
+    core_hashes = {
+        c["key"]: c.get("sha256") for c in measured.get("core_files", [])
+        if isinstance(c, dict) and isinstance(c.get("key"), str)
+    }
     status = {
         "schema": STATUS_SCHEMA,
         "agent": cfg.agent,
@@ -186,6 +192,7 @@ def build_status(cfg: Config, desired: dict, desired_source: str,
         "desired_source": desired_source.split(":", 1)[0],  # api / local のみ
         "conformance": "ok" if not drifts else "drift",
         "drifts": drifts,
+        "core_hashes": core_hashes,
         "measured": measured,
         "client": {"version": CLIENT_VERSION, "platform": platform.system()},
     }

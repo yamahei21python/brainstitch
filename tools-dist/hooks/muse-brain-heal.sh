@@ -22,6 +22,8 @@ AGENT="${MUSE_BRAIN_AGENT:-}"
 REPO="${MUSE_BRAIN_REPO:-}"
 PY="${MUSE_BRAIN_PY:-}"
 mb_require MUSE_BRAIN_AGENT MUSE_BRAIN_REPO MUSE_BRAIN_PY
+# 受信用 deploy clone（origin/main 専用）。authoring clone の dirty/ahead と独立。
+DEPLOY_REPO="${MUSE_BRAIN_DEPLOY_REPO:-$HOME/muse-brain-deploy}"
 STATE="$MB_STATE_BASE/muse-brain-heal"
 mkdir -p "$STATE"
 if [ "$HATCH_HOOK_DRY_RUN" = "1" ]; then
@@ -49,8 +51,15 @@ fi
 # heal は冪等。置換が無ければ何もしない。失敗時だけ wake。
 # content-sync対象のコアファイル書込は runtime 禁止のため skip-protected になる
 # （link.py が捕捉し全体は落とさない）。同期は agent の write ツールで行う。
+# deploy clone 未作成の単一clone環境では authoring clone へフォールバック
+# （分離移行手順は docs/change-control.md）。
+HEAL_REPO="$DEPLOY_REPO"
+if [ ! -d "$HEAL_REPO" ]; then
+  echo "deploy clone missing: $HEAL_REPO (fallback to $REPO)" >> "$STATE/heal.log"
+  HEAL_REPO="$REPO"
+fi
 _heal_ok=1
-"$PY" "$REPO/tools/link.py" heal --repo "$REPO" --agent "$AGENT" \
+"$PY" "$HEAL_REPO/tools/link.py" heal --repo "$HEAL_REPO" --agent "$AGENT" \
   >> "$STATE/heal.log" 2>&1 || _heal_ok=0
 # heal前倒し（2026-12-25）: agent固有の再設置試行は
 # ~/hooks/scripts/local-heal.sh があれば5分周期でここからも呼ぶ

@@ -68,21 +68,40 @@ def resolve_repo_slug(explicit: str | None = None) -> str | None:
         or slug_from_brain_yaml()
 
 
+class GitHubAuthError(RuntimeError):
+    """strict 指定時に認証情報が不足したときの例外。"""
+
+
 class GitHubApp:
     def __init__(self, agent: str = "example-agent", repo_slug: str | None = None,
                  app_id: str | None = None, installation_id: str | None = None,
-                 dry_run: bool = False):
+                 dry_run: bool = False, strict: bool = False):
         self.agent = agent
         self.repo_slug = resolve_repo_slug(repo_slug)
         self.app_id = app_id or os.environ.get("MUSE_BRAIN_APP_ID")
         self.installation_id = installation_id or os.environ.get(
             "MUSE_BRAIN_INSTALLATION_ID")
         self.key_file = key_path(agent)
-        self.dry_run = dry_run or not self.key_file.is_file() \
-            or not (self.app_id and self.installation_id and self.repo_slug)
+        self.auth_missing = self._auth_missing()
+        if strict and not dry_run and self.auth_missing:
+            raise GitHubAuthError(
+                "GitHub App auth incomplete: " + ", ".join(self.auth_missing))
+        self.dry_run = dry_run or bool(self.auth_missing)
         self._token: str | None = None
         self._token_exp = 0.0
         self.actions: list[dict] = []  # dry-run 記録（token は含めない）
+
+    def _auth_missing(self) -> list[str]:
+        missing = []
+        if not self.key_file.is_file():
+            missing.append(f"key:{self.key_file}")
+        if not self.app_id:
+            missing.append("MUSE_BRAIN_APP_ID")
+        if not self.installation_id:
+            missing.append("MUSE_BRAIN_INSTALLATION_ID")
+        if not self.repo_slug:
+            missing.append("MUSE_BRAIN_REPO_SLUG")
+        return missing
 
     def _jwt(self) -> str:
         from cryptography.hazmat.primitives import hashes, serialization

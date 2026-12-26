@@ -187,6 +187,7 @@ export function createHandler({
         id: r.id, agent: r.agent, reported_at: r.reported_at,
         received_at: r.received_at, desired_commit: r.desired_commit,
         conformance: r.conformance, drifts: r.payload?.drifts ?? [],
+        core_hashes: r.payload?.core_hashes ?? null,
       })),
     };
   }
@@ -325,6 +326,7 @@ export function createHandler({
             reported_at: latest?.reported_at ?? null,
             received_at: latest?.received_at ?? null,
             drift_count: latest?.payload?.drifts?.length ?? 0,
+            core_hashes: latest?.payload?.core_hashes ?? null,
             last_used_at: a.last_used_at ?? null,
           });
         }

@@ -213,9 +213,16 @@ class PublishTokenHygieneTest(unittest.TestCase):
                 return {}
 
             def create_pr(self, branch, title, body, labels=None):
-                return {"number": 5}
+                return {"number": 5, "html_url": "https://x/pull/5"}
 
             def api(self, method, path, body=None):
+                if "/git/ref/heads/" in path:
+                    return {"object": {"sha": "a" * 40}}
+                if path.endswith("/pulls/5"):
+                    return {"merged": True, "merge_commit_sha": "b" * 40,
+                            "html_url": "https://x/pull/5"}
+                if "/pulls/5/files" in path:
+                    return [{"filename": "a.md"}]
                 return []
 
             def merge_pr(self, number, msg):
