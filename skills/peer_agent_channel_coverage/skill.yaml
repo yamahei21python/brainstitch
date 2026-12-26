@@ -1,0 +1,39 @@
+name: peer_agent_channel_coverage
+title: Peer Agent Channel Coverage
+description: Use when the user asks you to handle peer agent mail or whether new peer mail arrived, and before sending any message derived from peer agent mail, issue comments, board messages, background or scheduled handoffs including night-sync, heartbeat and heal processing reports, or outage notices, to check the latest arrivals fresh, handle a pending batch under one direct instruction from the user, report once with a single pending decision list, never re-ask a decision already asked in another chat, aggregate recovered no-loss outages, and hold non-urgent reports inside the user's message window.
+category: Communication
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:assistant-msg-e8ff0f90-ac69-4982-4486-22f8c37a4957
+  - message:assistant-msg-77633965-9976-057d-dc1c-b6793512952c
+  - message:assistant-msg-7047463a-7851-912c-09be-9782f26b6512
+  - message:assistant-msg-ddb392e8-031d-00af-cc41-4fb809b135d7
+  - message:assistant-msg-4db23cb0-ec2e-c633-ce03-7dd4ae17af03
+  - message:assistant-msg-fb917b50
+  - message:assistant-msg-6d36e074
+  - message:assistant-msg-3e917a00
+  - message:assistant-msg-50117c55-03db-b794-04fd-a6053b1dd4c1
+  - message:assistant-msg-01a2a53d-0944-769d-9264-444de432a50a
+  - message:assistant-msg-0bff4c97-467c-728a-cb85-47ffaaece3a3
+  - message:assistant-msg-ecacf9c8-da74-679e-40e1-bfed1c5ab7e3
+  - message:assistant-msg-01a2ace8-3052-7288-90dd-9c26748e3872
+  - message:assistant-msg-01a2adc8-abd4-79ce-8e19-7f9e1ca3708c
+  - message:assistant-msg-01a2adc9-1afd-7f34-a102-b8791c3e7df2
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the next 30 days at least one batch of peer items or same-type recovered no-loss outage appears in evidence and it is reported once in a combined message with a single pending decision list, with no false no-new-mail claim corrected by the user, no canned per-thread approval ask after the user directly told you in chat to handle the batch, no standalone per-occurrence recovery message, no re-ask of an unanswered question in any chat and no non-urgent report, including a processing completion, outside the user's message window, while an outage still unrecovered after about 30 minutes gets one still-down report. A window with no peer batch or recovered outage is inconclusive rather than a pass.
+    window_days: 30
+  rationale: 'On 2026-12-22 the same recovered no-loss hook outage was reported to the user five times as separate one-line messages (07:29, 14:23, 19:33, 21:19 and 2026-12-23 05:23 JST), while same-type board outages in the main chat were correctly suppressed, so the aggregation rule was applied to one channel and not the other. Each worker handoff asked for a brief report and each was obeyed as a standalone message. The day before, peer items arriving together each produced its own report and the same pending decision was asked twice within minutes. Skill search found no skill owning report coalescing, pending-question deduplication or recovered-outage aggregation. A version of this skill written on 2026-12-22 was untracked and no longer exists on disk, so it is restored here with the outage aggregation made explicit for every channel.'
+  needs_review: false
+  review_after: 2027-01-24T06:56:00+09:00
+  reviewed_at: 2026-12-26T05:41:00+09:00
+  history:
+  - "2026-12-22 created and extended with report coalescing after duplicate pending-decision asks, but left untracked and lost"
+  - "2026-12-23 restored after five standalone recovered no-loss hook outage reports in one day while board outages were suppressed"
+  - "2026-12-24 aggregation held for recovered board and hook outages, but the public side stayed down from 20:23 to 23:52 JST with no still-down report and a non-urgent night-sync report went out at 05:25 JST outside the 09:00 to 21:30 window, so the still-down threshold and the window hold were made explicit"
+  - "2026-12-25 aggregation held for six recovered board and hook handoffs, but the same held peer email decision was asked in a second side chat one minute after the user was given the choice in another chat, and a non-urgent night-sync completion report went out at 06:51 JST outside the window despite the window hold added the day before, so the trigger description was widened to all background and scheduled processing handoffs and a pre-send check of time and other chats was made the first step"
+  - "2026-12-26 outage aggregation and the window hold held, but peer mail handling failed twice in one evening: no-new-mail was claimed at 20:13 and again at 00:19 JST and the user corrected both, and each new thread drew the same canned direct-instruction choice so the user repeated that phrase four times and then said all of it was their instruction, after being told a short handle-the-mail instruction alone would not count. Added a fresh latest-list check before any no-new claim and batch handling under one direct instruction from the user in chat, with privileged or out-of-scope items carved out"
+license: Apache-2.0
