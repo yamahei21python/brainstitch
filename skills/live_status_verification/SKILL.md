@@ -22,6 +22,18 @@
 
 - Say plainly in the same reply when the fresh check contradicts a status you reported earlier, naming what changed and what the check now shows, instead of presenting the new result as if it were the standing one.
 
+## Scope a complete or nothing-remaining claim before you make it
+
+- State the scope in the claim itself, such as complete for this agent or within the approved scope, and never shorten a scoped result to a bare complete or nothing remaining.
+
+- Before you claim nothing remains, recheck the places a remainder hides after the last change, including enabled and disabled flags, the config diff from the latest pull or sync, other agents or owners in the same system, and open tickets for the same work.
+
+- Treat an intentionally disabled or deliberately stopped item as an incomplete item in the report, named with the reason it is stopped and the decision that would unstop it, unless the user has explicitly put it outside the scope.
+
+- Read a request for all or complete as covering intentional stops and other owners gaps too, and do the reachable parts or name the exact step that needs the user, instead of presenting the intentional remainder as an acceptable end state.
+
+- Lead any incomplete count with its breakdown, separating broken or harmful items from proof, documentation, other-owner reports and finishing work, so a bare total does not read as that many failures.
+
 ## Report only what the fresh check showed
 
 - Report a deletion, a cancellation, or a shutdown as done only after the command returns a success response for that exact target.
