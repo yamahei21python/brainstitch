@@ -1,8 +1,11 @@
 # LOCAL_NOTES — last30days (example-agent)
 
-- Upstream: mvanhorn/last30days-skill v5.1.0, commit 827d1080b3dfde26158dc8705176d3dfbef8061c (2026-12-19), MIT.
-  Source checkout: ~/workspace/last30days-src (shallow). Installed copy here excludes assets/.
-  Update: git -C ~/workspace/last30days-src pull, then re-copy skills/last30days (excluding assets/), keep this file + skill.yaml.
+- Upstream: mvanhorn/last30days-skill v5.1.2, commit d95277f2d684b4004383158cd71772e82dfd5cdb (2026-12-21), MIT.
+  Installed copy here excludes assets/. Local redactions in references/grok-bot-x.md,
+  scripts/lib/corpus.py, scripts/lib/entity_extract.py are kept (do not overwrite from upstream).
+  Update: review the upstream diff first (new endpoints/auth/cookies/license), then update via a
+  brainstitch PR and pin-bump the private instance (import_code). Keep this file + skill.yaml
+  (+ wrapper.sh on the instance side). Do not copy upstream directly into custom-skills.
 - **X/Twitter is excluded** (user decision 2026-12-20): no X login, no browser cookies, no X API key.
   X research stays with muse-xkit / Apify. Never add X_BEARER_TOKEN / AUTH_TOKEN / CT0 for this skill.
 - Always run through the wrapper `~/workspace/bin/last30days`, which sets:

@@ -150,10 +150,10 @@ class McpJsonTests(unittest.TestCase):
         return srv.handle({"id": 1, "method": "tools/call",
                            "params": {"name": name, "arguments": args}})["result"]
 
-    def test_json_is_opt_in_for_scrape_and_search_only(self):
+    def test_json_is_opt_in_for_all_tools(self):
         schemas = {t["name"]: t["inputSchema"] for t in srv.tool_list()}
         self.assertEqual({n for n, s in schemas.items() if "json" in s["properties"]},
-                         {"xkit_scrape", "xkit_search"})
+                         set(schemas))  # v3.0: all 15 tools
         for name, field in (("xkit_scrape", "handle"), ("xkit_search", "query")):
             option = schemas[name]["properties"]["json"]
             self.assertEqual(option["type"], "boolean")
@@ -172,9 +172,9 @@ class McpJsonTests(unittest.TestCase):
     def test_cli_json_passes_through_without_stderr(self):
         for name, args, argv in (
             ("xkit_scrape", {"handle": "@alice", "include_replies": True},
-             ["scrape", "--count", "200", "--include-replies", "--json", "--", "@alice"]),
+             ["scrape", "--json", "--count", "200", "--include-replies", "--", "@alice"]),
             ("xkit_search", {"query": "-foo 你好"},
-             ["search", "--count", "50", "--json", "--", "-foo 你好"]),
+             ["search", "--json", "--count", "50", "--", "-foo 你好"]),
         ):
             data = {"notice": "untrusted", "posts": [{"text": "你好\n🌍"}]}
             p = subprocess.CompletedProcess([], 0, json.dumps(data), "[xkit] channel=test")
@@ -189,8 +189,7 @@ class McpJsonTests(unittest.TestCase):
         with mock.patch.object(subprocess, "run") as run:
             for value in ("false", 1, None):
                 self.assertTrue(self.call("xkit_search", query="ai", json=value)["isError"])
-            self.assertTrue(self.call("xkit_read", url="123", json=True)["isError"])
-            run.assert_not_called()
+            run.assert_not_called()  # v3.0: xkit_read accepts json too
 
     def test_no_partial_or_malformed_json_success(self):
         large = json.dumps({"text": "a" * srv.MAX_OUTPUT})

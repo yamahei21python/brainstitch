@@ -305,7 +305,7 @@ class PackagingTest(unittest.TestCase):
                   encoding="utf-8") as f:
             text = f.read()
         self.assertIn('name = "muse-xkit"', text)
-        self.assertIn('version = "2.9.1"', text)
+        self.assertIn('version = "3.0.1"', text)
         self.assertIn('xkit = "xkit:main"', text)
 
 
