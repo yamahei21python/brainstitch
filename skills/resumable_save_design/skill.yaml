@@ -11,6 +11,10 @@ skill_improvement:
   - ~/MEMORY.md 2026-11-04 WIN-07 entry
   - scheduler_job:rag13-rerun-after-quota-reset-20261104
   - load_evidence evidence_gate watermark 2026-11-03T02:10:06.052717+00:00
+  - message:7e5e7eeb-d53b-4d46-8ab9-89d99e4c231a
+  - message:60b555a5-1e55-4bb9-b348-493a6d684b9b
+  history:
+  - "2026-12-26 added replacing a state file as one unit with its sidecars, never reading an unreadable state file as progress zero, and republishing unpublished work before new work, after a stale SQLite journal left by a killed process rolled back and truncated a freshly pulled database, the unreadable local copy read as zero kept the pull loop failing for about 73 hours, and a later death mid publish needed the same recovery"
   measurement:
     proxy_metric_id: objective_success_rate
     success_criterion: In the next 30 days at least one long save job appears in evidence, it checkpoints and resumes without duplication, and no all-or-nothing bulk-save total loss recurs. A window with no long save job is inconclusive rather than a pass.
