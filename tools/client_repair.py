@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from client_core import ClientError, Config, _safe_join, sha256_file  # noqa: E402
+from ingest_keys import is_ingest_home_key  # noqa: E402
 
 __all__ = [
     "RepairAction", "plan_repairs", "client_lock_path", "client_lock",
@@ -145,9 +146,7 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
                     str(destination), False, "配置先がディレクトリ"))
             elif destination.exists() and _same_file(source, destination):
                 continue
-            elif (destination.name in ("MEMORY.md",
-                                       "ALIGNMENT_SYNTHESIS.md",
-                                       "skills.yaml")
+            elif (is_ingest_home_key(core["key"])
                   and destination.exists()
                   and destination.stat().st_size >= 1024
                   and source.stat().st_size

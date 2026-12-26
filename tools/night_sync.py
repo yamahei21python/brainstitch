@@ -58,6 +58,7 @@ from brain_git import (  # noqa: E402
 )
 from github_app import GitHubApp  # noqa: E402
 import link as link_mod  # noqa: E402
+from ingest_keys import INGEST_HOME_KEY  # noqa: E402
 
 CORE_KEYS = ["agents_md", "memory_index", "user_md", "tools_md",
              "soul_md", "identity_md", "alignment_summary"]
@@ -143,8 +144,8 @@ def pull_ff(repo: Path, agent: str, deploy: bool | None = None) -> dict:
             "head": after[:7]}
 
 
-ALIGNMENT_SOURCE_REL = "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md"
-SKILLS_SOURCE_REL = "config/skills.yaml"
+ALIGNMENT_SOURCE_REL = INGEST_HOME_KEY["alignment_summary"]
+SKILLS_SOURCE_REL = INGEST_HOME_KEY["skills_yaml"]
 
 
 def _home_publish(repo: Path, home: Path, agent: str, pull_action: str,
