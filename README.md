@@ -123,12 +123,12 @@ python tools/export_public.py --repo . --dry-run        # 対象と検査結果�
 |---|---|---|
 | `git` | 必須 | clone / pull / commit / `tools/import_code.py`（pin 取り込み） |
 | `bash` | 必須 | hook スクリプト実行（`tools-dist/hooks/*.sh`）と構文検査（`bash -n`） |
-| `wrangler` | 任意 | Workers デプロイ（`tools/deploy_worker.py`）と KV 投入（`tools/publish_desired.py --kv`） |
+| `wrangler` | 任意 | Workers デプロイ（`tools/deploy_worker.py`） |
 | `systemctl` | 任意 | decisions 投影 timer 等の systemd 管理（無い環境は手動確認） |
 | `shellcheck` | 任意 | `tools/doctor.py` の hook 検査（無ければ skip） |
 | `node` / `npm` | 任意（開発時） | Workers テスト（Workers 本体の実行は Cloudflare 側） |
 
-- Cloudflare アカウントは任意（Workers / D1 / KV を使う場合のみ。無料枠の範囲で運用）
+- Cloudflare アカウントは任意（Workers / D1 を使う場合のみ。無料枠の範囲で運用）
 
 ## 無料運用の前提
 

@@ -42,7 +42,9 @@ hooks:
       wake payload の log（heal.log）末尾、auto_pull（変更検知の自動
       pull 結果）、script_sync（配布スクリプト差分・登録乖離）、drift
       （HEAD vs origin/main・dirty・symlink3点・home MEMORY vs build
-      生成物の乖離）を確認し、原因と対処を本人へ報告すること。
+      生成物の乖離）、status_report（POST /v1/status の連続失敗・
+      desired は deploy clone ローカル生成）を確認し、原因と対処を
+      本人へ報告すること。
       - auto_pull.action が pulled で core_diffs がある場合: 対象コア
         ファイルを正本（repo の render 生成物）から write ツールで同期
         し、同期したキーを報告する（night-sync と同じ経路。シェル書込
@@ -56,8 +58,9 @@ hooks:
         その旨だけ報告する。
       鍵・token の値は出さない。報告形式: 完了 / 未完了 / 理由。
     report_condition: >-
-      heal 本体の失敗時・乖離検知時・自動pull後のコア差分検知時のみ
-      wake・報告（同一乖離の再通知は抑止）。成功時は無言。agent 固有の
+      heal 本体の失敗時・乖離検知時・自動pull後のコア差分検知時・
+      status 定期報告の連続失敗時のみ wake・報告（同一乖離の再通知は
+      抑止）。成功時は無言。agent 固有の
       local-heal.sh（あれば5分周期で
       再設置試行）の失敗はここでは報告せず、各 watch の30分ルール集約に
       任せる。
@@ -180,6 +183,9 @@ hooks:
       wake payload の result（alerts / recovered）と hooks.list で
       停止 hook の状態を確認し、recovered のみなら復旧を1回報告して
       終わり、alerts がある場合のみ次へ進むこと。
+      status_report（heartbeat からの status 定期報告の連続失敗）が
+      含まれる場合は、agent.env・deploy clone・API 到達性を確認して
+      原因と対処を報告すること。
       config/hooks.yaml 正本（poll・wake_prompt）と
       tools-dist/hooks/ のスクリプト本文どおりに再登録・enable して、
       結果を本人へ報告すること。central 実行の curator は再登録しない。

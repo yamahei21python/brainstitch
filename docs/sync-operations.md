@@ -1,7 +1,7 @@
 ---
-description: desired 配布・Workers admin・クライアント定期実行・監視を設定するときに読む。
+description: desired ローカル生成・Workers admin・クライアント定期実行・監視を設定するときに読む。
 ---
-# 同期運用（desired 配布 / Workers 管理 / client 定期実行）
+# 同期運用（desired ローカル生成 / Workers 管理 / client 定期実行）
 
 repo=正本、GHA=バッチ、Workers=同期 API、各 agent=薄いクライアント。
 ここでは instance 側の配線（secrets / token / cron）を扱う。実 ID・secret は
@@ -10,9 +10,8 @@ repo に書かない。
 ## 1. Workers 初期デプロイ
 
 ```sh
-# 1) D1 / KV 作成（初回のみ。ID は画面出力から控える）
-python3 tools/deploy_worker.py --provision-d1 brainstitch-sync \
-  --provision-kv brainstitch-desired --apply
+# 1) D1 作成（初回のみ。ID は画面出力から控える）
+python3 tools/deploy_worker.py --provision-d1 brainstitch-sync --apply
 
 # 2) admin トークンを repo 外に生成（mode 600）
 python3 - <<'PY'
@@ -24,9 +23,9 @@ p.chmod(0o600)
 PY
 
 # 3) dry-run で計画確認 → --apply で schema/secret/deploy
-python3 tools/deploy_worker.py --d1-id <D1_ID> --kv-id <KV_ID> \
+python3 tools/deploy_worker.py --d1-id <D1_ID> \
   --admin-token-file ~/.config/brainstitch/admin.token
-python3 tools/deploy_worker.py --d1-id <D1_ID> --kv-id <KV_ID> \
+python3 tools/deploy_worker.py --d1-id <D1_ID> \
   --admin-token-file ~/.config/brainstitch/admin.token --apply
 ```
 
@@ -52,39 +51,35 @@ python3 tools/worker_admin.py --api-base ... events --limit 50
   status 報告/drift-proposal で `agent_activity.last_used_at` を更新し、
   `summary` の `last_used_at` で未使用 token を棚卸しできる。
 
-## 3. desired 配布
+## 3. desired（deploy clone のローカル生成）
+
+desired は git（deploy clone の HEAD）を出所として、各 agent の deploy clone
+でローカル生成する。Workers の `/v1/desired` と Cloudflare KV 配布は廃止
+した（旧 `/v1/desired` は 410 Gone。publish-desired workflow は削除済み）。
 
 ```sh
-# ローカル生成（repo/desired/<agent>.json）
+# 任意: ローカル確認用に desired/<agent>.json を書き出す（配布はしない）
 python3 tools/publish_desired.py --repo . --all
-
-# KV へも投入（wrangler の実設定ファイルを repo 外に用意）
-python3 tools/publish_desired.py --repo . --all --kv \
-  --wrangler-config /path/to/wrangler.toml
-
-# 計画だけ
-python3 tools/publish_desired.py --repo . --all --kv \
-  --wrangler-config /path/to/wrangler.toml --dry-run
+python3 tools/publish_desired.py --repo . --agent example-agent --dry-run
 ```
 
+- 生成は `desired_state.build_desired_state(deploy_repo, agent)`（決定論、
+  render を含む）。client は `fetch_desired` でこれを呼び、desired 取得の
+  ネットワーク依存は無い。deploy clone は origin/main 専用（編集禁止）。
 - desired `core_files` は home 相対 `key`、`sha256`、`method`、repo 相対
-  `source` を持つ。client の自動修復はこの `source` と hash を照合する。
-- `--kv-blobs` は content-addressable blob（`desired-blob:<sha256>`）と
-  ポインタ（`desired:<agent>` = `{"$blob":"<sha256>"}`）で投入する。
-  Workers はポインタを解決して返す。既存の inline 形式も解釈可。
-- `--prune-blobs`（要 `--all --kv --kv-blobs`）は参照されない
-  `desired-blob:*` を削除する。blob には KV metadata `created_at` が
-  付き、`--prune-grace-sec`（既定 3600 秒）以内に作成された blob は
-  同時実行中の別 publish とみなして残す（pointer 孤立防止）。
-  worktree が dirty なら既定で配布を拒否（`--allow-dirty` で許可）。
-- GHA で自動配布する場合は repo secrets に `CLOUDFLARE_API_TOKEN`,
-  `CLOUDFLARE_ACCOUNT_ID`, `BRAIN_D1_ID`, `BRAIN_KV_ID` を設定する
-  （`.github/workflows/publish-desired.yml`。未設定なら skip）。
+  `source` を持つ。client の自動修復は deploy clone の `source` と hash を
+  照合する（配置元 hash が desired と不一致なら配置しない）。
+- worktree が dirty なら `publish_desired.py` は既定で拒否（`--allow-dirty`
+  で許可）。
+- `change_id` は commit と同値の重複だったため廃止（`commit` が merged
+  commit SHA）。
 
 ### モジュール構成（2026-12 分割）
 
-- `client.py`（CLI/`run_check`）→ `client_core`（設定・desired 取得/検証）/
+- `client.py`（CLI/`run_check`）→ `client_core`（設定・desired ローカル生成/検証）/
   `client_measure`（計測・drift・status）/ `client_repair`（計画・lock・backup・適用）
+- `status_report.py`（status 定期報告・送信抑制・失敗リトライ。heal /
+  heartbeat hook から呼ばれる）
 - `link.py`（CLI）→ `link_render`（対応表・render・INDEX 圧縮）/
   `link_sync`（symlink・content-sync・heal・bootstrap・verify）
 - `curate.py`（CLI/`process_inbox`）→ `curate_store` / `curate_handlers` /
@@ -96,12 +91,12 @@ python3 tools/publish_desired.py --repo . --all --kv \
 
 ### schema 2 への移行
 
-desired の `schema` は 2（`core_files[].enabled` を追加）。client / Workers は
+desired の `schema` は 2（`core_files[].enabled` を追加）。client は
 schema 1 と 2 の両方を受け付けるが、旧 repo 相対 key（`build/` `agents/`
-`ownership.yaml` 等）は schema 1 でも拒否する。旧 desired が残る場合は
-`publish_desired.py --all` で再生成・配布する。
+`ownership.yaml` 等）は schema 1 でも拒否する。desired は deploy clone の
+HEAD から毎回ローカル生成するため配布待ちは無い。
 
-## 3-b. リクエスト署名 / レート制限 / ETag
+## 3-b. リクエスト署名 / レート制限
 
 - Workers（既定 `REQUIRE_REQUEST_SIGNATURE != "0"`）は、
   `Authorization: Bearer <token>` に加えて次のヘッダを要求する:
@@ -116,23 +111,21 @@ schema 1 と 2 の両方を受け付けるが、旧 repo 相対 key（`build/` `
   を超えると 429。D1 の `rate_limits` テーブルで窓を数える。非公開パス全体
   （未認証・未知パス含む）には IP 単位の試行制限 `IP_RATE_LIMIT_PER_MIN`
   （既定 120）を認証・body 読込前に適用する（`cf-connecting-ip` 基準）。
-- ETag: `GET /v1/desired` は `ETag` を返し、`If-None-Match` 一致で 304。
-  client は `~/.cache/muse-brain/desired-<agent>.{json,etag}` にキャッシュし、
-  304 ではキャッシュを使う（`MUSE_BRAIN_CACHE_DIR` で変更可）。
+- `GET /v1/desired` は 410 Gone（廃止）。desired には API を使わない。
 
 ## 3-c. staging / rollback
 
 ```sh
 # staging worker（<name>-staging）へ deploy
-python3 tools/deploy_worker.py --d1-id <ID> --kv-id <ID> \
+python3 tools/deploy_worker.py --d1-id <ID> \
   --admin-token-file ~/.config/brainstitch/admin.token --staging --apply
 # 前バージョンへ rollback（同 config の worker 名で実行）
-python3 tools/deploy_worker.py --d1-id <ID> --kv-id <ID> --rollback --apply
+python3 tools/deploy_worker.py --d1-id <ID> --rollback --apply
 ```
 
 いずれも `--apply` なしは dry-run でコマンド計画のみ表示する。
-staging は worker 名（`<name>-staging`）とコードのみ分離し、D1/KV は同じ ID を
-共有する（本番データへ書込む）。完全分離が必要なら別 D1/KV の ID を渡す。
+staging は worker 名（`<name>-staging`）とコードのみ分離し、D1 は同じ ID を
+共有する（本番データへ書込む）。完全分離が必要なら別 D1 の ID を渡す。
 
 ## 3-d. instance 移行メモ
 
@@ -153,10 +146,20 @@ staging は worker 名（`<name>-staging`）とコードのみ分離し、D1/KV 
 - systemd: `templates/systemd/muse-brain-client.service` + `.timer`
 
 ```sh
-python3 tools/client.py check     # 取得→計測→照合（乖離 exit 2）
+python3 tools/client.py check     # deploy clone から desired 生成→計測→照合（乖離 exit 2）
 python3 tools/client.py report    # check + POST /v1/status
 python3 tools/client.py repair    # 修復計画（--apply で実施）
 ```
+
+status の定期報告は `tools/status_report.py` を heal hook（poll=300秒、
+pull/materialize 直後）と heartbeat hook（poll=900秒）の両方から呼ぶ。
+`desired_commit`（deploy clone HEAD）＋ `core_hashes` ＋ conformance/drifts の
+fingerprint が前回成功報告と同一なら送信を抑制し、変化時だけ POST する。
+失敗は状態ファイル（`~/hooks/state/status-report/status-report.json`）に
+回数を保存して次回自動リトライし、3回連続失敗で `needs_agent=true` を返して
+hook が wake する（同一失敗の再 wake は6時間抑止）。hook 自体の停止は
+heartbeat が、報告停止（stale）はサーバ側の `summary --stale-sec` と
+`drift-watch.yml` が検知する。
 
 安全修復の対象: 配布スクリプト配置、hook スクリプト配置、symlink 再張り、
 content-sync（`method: copy` かつ `enabled: true`）の in-place 上書き。生成元
@@ -170,11 +173,13 @@ hash が desired と一致する場合のみ実施し、通常ファイルの sy
 python3 tools/worker_admin.py summary --stale-sec 3600
 ```
 
-- `conformance`: `ok` / `drift` / `unknown`（status 未報告、または desired
-  取得不可でサーバ側照合できない status）。値はクライアント申告ではなく
-  POST /v1/status 時にサーバ側で desired と `measured` を再照合した結果。
+- `conformance`: `ok` / `drift` / `unknown`。desired は Workers に持たない
+  ため、クライアントが deploy clone のローカル生成 desired と `measured` を
+  照合した申告値（`conformance` / `drifts` / `core_hashes` / `desired_commit`）
+  をそのまま保存・集計する（サーバ側再照合は行わない）。
 - `drift_count`: 最新 status の乖離件数
-- `stale`: 最終受信が閾値より古い（status 未報告も stale）
+- `stale`: 最終受信が閾値より古い（status 未報告も stale。定期報告の
+  停止検知）
 
 `/v1/admin/summary` は admin 認証のみ。status には hash とメタデータだけが
 入り、本文は API が拒否する。

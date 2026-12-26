@@ -3,8 +3,12 @@
 // さらに許可フィールドの allowlist 化により未知フィールドを拒否する
 // （本文系キー名を変えた持ち込みや、想定外データの蓄積を防ぐ）。
 // allowlist は生成側（tools/client_measure.py の build_status /
-// measure_local、tools/desired_state.py）の実フィールドに合わせる。
+// measure_local、tools/status_report.py）の実フィールドに合わせる。
 // フィールド追加時は生成側とここを同時に更新すること。
+//
+// desired state は Workers に持たない（deploy clone のローカル生成が正本）。
+// conformance / drifts はクライアント申告をそのまま保存する（サーバ側照合は
+// 行わない）。validateStatusPayload が申告の形を検証する。
 
 import { isAgentName, isSha256 } from "./auth.js";
 
@@ -80,19 +84,6 @@ export const CLIENT_FIELDS = new Set(["version", "platform"]);
 export const DRIFT_PROPOSAL_FIELDS = new Set([
   "agent", "kind", "target", "proposed_sha256", "reason",
 ]);
-export const DESIRED_FIELDS = new Set([
-  "schema", "agent", "commit", "change_id", "dirty", "generated_at",
-  "hooks", "core_files", "scripts",
-]);
-export const DESIRED_HOOK_FIELDS = new Set([
-  "id", "execution", "centralized", "poll_sec", "script", "script_path",
-  "script_sha256", "monitored_by_heartbeat", "wake_summary",
-]);
-export const DESIRED_CORE_FIELDS = new Set([
-  "key", "sha256", "method", "source", "enabled",
-]);
-export const DESIRED_SCRIPT_FIELDS = new Set(["path", "sha256"]);
-
 function validateDrifts(drifts) {
   if (!Array.isArray(drifts) || drifts.length > MAX_ITEMS) return "drifts invalid";
   for (const d of drifts) {
@@ -241,142 +232,4 @@ export function validateDriftProposal(payload) {
     return "reason invalid";
   }
   return null;
-}
-
-function isLegacyCoreKey(key) {
-  return key.startsWith("build/") || key.startsWith("agents/")
-    || key === "ownership.yaml"
-    || (key.startsWith("config/") && key !== "config/skills.yaml");
-}
-
-/** desired JSON（schema:1、生成側は GHA）の最低限の形検証。 */
-export function validateDesired(desired) {
-  if (!isPlainObject(desired)) return "desired must be an object";
-  const unknown = unknownKey(desired, DESIRED_FIELDS, "$");
-  if (unknown) return `unknown field: ${unknown}`;
-  if (![1, 2].includes(desired.schema)) return "desired.schema must be 1 or 2";
-  if (!isAgentName(desired.agent)) return "desired.agent invalid";
-  if (!isNonEmptyString(desired.commit, 128)) return "desired.commit invalid";
-  if (!isOptionalString(desired.change_id, 128)) {
-    return "desired.change_id invalid";
-  }
-  if (!isOptionalBool(desired.dirty)) return "desired.dirty invalid";
-  if (!isOptionalString(desired.generated_at, 64)) {
-    return "desired.generated_at invalid";
-  }
-  for (const key of ["hooks", "core_files", "scripts"]) {
-    if (!Array.isArray(desired[key]) || desired[key].length > MAX_ITEMS) {
-      return `desired.${key} must be a list of at most ${MAX_ITEMS} items`;
-    }
-  }
-  const seen = { hooks: new Set(), core_files: new Set(), scripts: new Set() };
-  for (const hook of desired.hooks) {
-    if (!isPlainObject(hook)) return "desired.hooks[] invalid";
-    const unknownHook = unknownKey(hook, DESIRED_HOOK_FIELDS, "$.hooks[]");
-    if (unknownHook) return `unknown field: ${unknownHook}`;
-    if (!isOptionalString(hook.execution, 32)
-        || !isOptionalBool(hook.centralized)
-        || !isOptionalString(hook.script)
-        || !isOptionalString(hook.script_path)
-        || !isOptionalBool(hook.monitored_by_heartbeat)
-        || !isOptionalString(hook.wake_summary)) {
-      return "desired.hooks[] optional field invalid";
-    }
-    if (!isNonEmptyString(hook.id, 128)) return "desired.hooks[].id missing";
-    if (seen.hooks.has(hook.id)) return `desired.hooks duplicate id: ${hook.id}`;
-    seen.hooks.add(hook.id);
-    if (!Number.isInteger(hook.poll_sec) || hook.poll_sec <= 0) {
-      return `desired.hooks[${hook.id}].poll_sec invalid`;
-    }
-    if (!isSha256(hook.script_sha256)) {
-      return `desired.hooks[${hook.id}].script_sha256 invalid`;
-    }
-  }
-  for (const core of desired.core_files) {
-    if (!isPlainObject(core)) return "desired.core_files[] invalid";
-    const unknownCore = unknownKey(core, DESIRED_CORE_FIELDS, "$.core_files[]");
-    if (unknownCore) return `unknown field: ${unknownCore}`;
-    if (!isOptionalString(core.source) || !isOptionalBool(core.enabled)) {
-      return "desired.core_files[] optional field invalid";
-    }
-    if (!isNonEmptyString(core.key)) return "desired.core_files[].key missing";
-    if (isLegacyCoreKey(core.key)) {
-      return `desired.core_files legacy key: ${core.key}`;
-    }
-    if (seen.core_files.has(core.key)) {
-      return `desired.core_files duplicate key: ${core.key}`;
-    }
-    seen.core_files.add(core.key);
-    if (!isSha256(core.sha256)) {
-      return `desired.core_files[${core.key}].sha256 invalid`;
-    }
-    if (!["symlink", "copy", "hot"].includes(core.method)) {
-      return `desired.core_files[${core.key}].method invalid`;
-    }
-  }
-  for (const script of desired.scripts) {
-    if (!isPlainObject(script)) return "desired.scripts[] invalid";
-    const unknownScript = unknownKey(
-      script, DESIRED_SCRIPT_FIELDS, "$.scripts[]");
-    if (unknownScript) return `unknown field: ${unknownScript}`;
-    if (!isNonEmptyString(script.path)) return "desired.scripts[].path missing";
-    if (seen.scripts.has(script.path)) {
-      return `desired.scripts duplicate path: ${script.path}`;
-    }
-    seen.scripts.add(script.path);
-    if (!isSha256(script.sha256)) {
-      return `desired.scripts[${script.path}].sha256 invalid`;
-    }
-  }
-  return null;
-}
-
-/**
- * desired と最新 status の measured を照合して乖離を再計算する
- * （クライアント申告を鵜呑みにしないサーバ側照合。check_conformance 用）。
- */
-export function checkConformance(desired, measured) {
-  const drifts = [];
-  const add = (kind, target, reason, expected = null, actual = null) =>
-    drifts.push({ kind, target, reason, expected_sha256: expected, actual_sha256: actual });
-
-  const scripts = new Map((measured?.scripts ?? []).map((s) => [s.path, s]));
-  for (const script of desired.scripts) {
-    const m = scripts.get(script.path);
-    if (!m || !m.exists) add("script", script.path, "missing", script.sha256, null);
-    else if (m.sha256 !== script.sha256) {
-      add("script", script.path, "hash_mismatch", script.sha256, m.sha256 ?? null);
-    }
-  }
-
-  const cores = new Map((measured?.core_files ?? []).map((c) => [c.key, c]));
-  for (const core of desired.core_files) {
-    // enabled: false の core は同期対象外（client 側 detect_drift と同判定）
-    if (core.enabled === false) continue;
-    const m = cores.get(core.key);
-    if (!m || !m.exists) add("core_file", core.key, "missing", core.sha256, null);
-    else if (m.sha256 !== core.sha256) {
-      add("core_file", core.key, "hash_mismatch", core.sha256, m.sha256 ?? null);
-    }
-  }
-
-  const hooks = new Map((measured?.hooks ?? []).map((h) => [h.id, h]));
-  for (const hook of desired.hooks) {
-    const m = hooks.get(hook.id);
-    if (!m || !m.script_exists) {
-      add("hook", hook.id, "script_missing", hook.script_sha256, null);
-    } else if (m.script_sha256 !== hook.script_sha256) {
-      add("hook", hook.id, "script_hash_mismatch",
-          hook.script_sha256, m.script_sha256 ?? null);
-    }
-    if (m?.registered === false) add("hook", hook.id, "not_registered");
-    else if (m?.registered === true) {
-      if (m.enabled === false) add("hook", hook.id, "disabled");
-      if (Number.isInteger(m.poll_sec) && m.poll_sec !== hook.poll_sec) {
-        add("hook", hook.id, "poll_mismatch");
-      }
-    }
-  }
-
-  return { conformance: drifts.length === 0 ? "ok" : "drift", drifts };
 }

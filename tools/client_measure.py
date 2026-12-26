@@ -63,11 +63,11 @@ def hook_script_path(cfg: Config, hook_id: str) -> Path:
     """
     if cfg.hooks_dir is not None:
         return cfg.hooks_dir / f"{hook_id}.sh"
-    for path in (cfg.repo / "tools-dist" / "hooks" / f"{hook_id}.sh",
-                 cfg.repo / "hooks" / f"{hook_id}.sh"):
+    for path in (cfg.deploy_repo / "tools-dist" / "hooks" / f"{hook_id}.sh",
+                 cfg.deploy_repo / "hooks" / f"{hook_id}.sh"):
         if path.exists() or path.is_symlink():
             return path
-    return cfg.repo / "tools-dist" / "hooks" / f"{hook_id}.sh"
+    return cfg.deploy_repo / "tools-dist" / "hooks" / f"{hook_id}.sh"
 
 
 def measure_local(cfg: Config, desired: dict) -> dict:
@@ -80,7 +80,7 @@ def measure_local(cfg: Config, desired: dict) -> dict:
             target = _safe_join(cfg.scripts_dir, rel)
             location = "scripts_dir"
         else:
-            target = _safe_join(cfg.repo, rel)
+            target = _safe_join(cfg.deploy_repo, rel)
             location = "repo"
         measured = measure_file(target)
         scripts.append({"path": rel, "location": location, **measured})
@@ -189,7 +189,7 @@ def build_status(cfg: Config, desired: dict, desired_source: str,
         "agent": cfg.agent,
         "reported_at": datetime.now(timezone.utc).isoformat(),
         "desired_commit": desired["commit"],
-        "desired_source": desired_source.split(":", 1)[0],  # api / local のみ
+        "desired_source": desired_source.split(":", 1)[0],  # deploy のみ
         "conformance": "ok" if not drifts else "drift",
         "drifts": drifts,
         "core_hashes": core_hashes,

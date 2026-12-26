@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""muse-brain thin client の下位モジュール: 設定・desired 取得・検証。
+"""muse-brain thin client の下位モジュール: 設定・desired 生成・検証。
 
-client.py から分割した実装。外部 I/O は API 取得とローカル desired の読み取り
-のみで、本文は一切保持しない（hash とメタデータだけを扱う）。
+client.py から分割した実装。desired は API ではなく deploy clone
+（origin/main 専用）のローカル生成（desired_state.build_desired_state）を
+正本とする。desired 取得のネットワーク依存は無い。本文は一切保持しない
+（hash とメタデータだけを扱う）。
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ except ImportError:  # 任意依存: 無い環境では urllib へ縮退する
     requests = None  # type: ignore[assignment]
 
 sys.path.insert(0, str(Path(__file__).parent))
+import desired_state  # noqa: E402
+import repo_paths  # noqa: E402
 from brain_api import sign_headers  # noqa: E402
 from envfile import expand_path, parse_env_file  # noqa: E402
 
@@ -44,10 +48,9 @@ class ClientError(Exception):
 __all__ = [
     "CLIENT_VERSION", "DESIRED_SCHEMA", "DESIRED_SCHEMAS", "STATUS_SCHEMA",
     "HEX64", "FORBIDDEN_KEYS", "ClientError", "Config", "load_config",
-    "validate_desired", "local_desired_candidates", "fetch_desired",
+    "validate_desired", "fetch_desired",
     "sha256_file", "measure_file", "_safe_join", "_is_sha256",
-    "_is_legacy_core_key", "_http_json", "_http_send", "_desired_cache_paths",
-    "_atomic_cache_write", "_fetch_desired_api",
+    "_is_legacy_core_key", "_http_json", "_http_send",
 ]
 
 # --------------------------------------------------------------------------
@@ -60,12 +63,12 @@ class Config:
     api_base: str = ""           # 例: https://muse-brain-sync.<sub>.workers.dev
     token: str = ""              # 実値は出力しない
     repo: Path = field(default_factory=lambda: Path.cwd())
+    deploy_repo: Path = field(default_factory=repo_paths.deploy_repo)
     home: Path = field(default_factory=Path.home)
-    desired_file: Path | None = None
-    scripts_dir: Path | None = None   # 配布スクリプト配置先（未設定なら repo 内を計測）
+    scripts_dir: Path | None = None   # 配布スクリプト配置先（未設定なら deploy_repo 内を計測）
     hooks_dir: Path | None = None     # hook スクリプト配置先
     hooks_registry: Path | None = None  # hook 登録一覧 JSON（アダプタ層の接点）
-    cache_dir: Path | None = None     # desired/ETag キャッシュ（既定 ~/.cache/muse-brain）
+    cache_dir: Path | None = None     # 状態ディレクトリ（既定 ~/.cache/muse-brain）
     timeout: float = 10.0
 
     def public_dict(self) -> dict:
@@ -75,6 +78,7 @@ class Config:
             "api_base": self.api_base or None,
             "token_set": bool(self.token),
             "repo": str(self.repo),
+            "deploy_repo": str(self.deploy_repo),
             "home": str(self.home),
             "scripts_dir": str(self.scripts_dir) if self.scripts_dir else None,
             "hooks_dir": str(self.hooks_dir) if self.hooks_dir else None,
@@ -118,11 +122,12 @@ def load_config(env_file: Path | None = None,
         api_base=get("MUSE_BRAIN_API_BASE").rstrip("/"),
         token=token,
         repo=expand_path(get("MUSE_BRAIN_REPO", ".")),
+        deploy_repo=expand_path(get("MUSE_BRAIN_DEPLOY_REPO",
+                                    str(repo_paths.deploy_repo(environ)))),
         home=expand_path(get("MUSE_BRAIN_HOME", str(Path.home()))),
         timeout=float(get("MUSE_BRAIN_TIMEOUT", "10")),
     )
-    for attr, key in (("desired_file", "MUSE_BRAIN_DESIRED_FILE"),
-                      ("scripts_dir", "MUSE_BRAIN_SCRIPTS_DIR"),
+    for attr, key in (("scripts_dir", "MUSE_BRAIN_SCRIPTS_DIR"),
                       ("hooks_dir", "MUSE_BRAIN_HOOKS_DIR"),
                       ("hooks_registry", "MUSE_BRAIN_HOOKS_REGISTRY"),
                       ("cache_dir", "MUSE_BRAIN_CACHE_DIR")):
@@ -349,92 +354,24 @@ def _http_json(method: str, url: str, token: str, timeout: float,
     return parsed
 
 
-def local_desired_candidates(cfg: Config) -> list[Path]:
-    if cfg.desired_file is not None:
-        return [cfg.desired_file]
-    return [
-        cfg.repo / "desired" / f"{cfg.agent}.json",
-        cfg.repo / "index" / f"desired-{cfg.agent}.json",
-        cfg.repo / "desired.json",
-    ]
-
-
-def _desired_cache_paths(cfg: Config) -> tuple[Path, Path]:
-    base = cfg.cache_dir if cfg.cache_dir is not None \
-        else cfg.home / ".cache" / "muse-brain"
-    return (base / f"desired-{cfg.agent}.json",
-            base / f"desired-{cfg.agent}.etag")
-
-
-def _atomic_cache_write(path: Path, text: str) -> None:
-    """キャッシュを mode 600 の一時ファイル経由で置換する。"""
-    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
-    try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def _fetch_desired_api(cfg: Config) -> tuple[dict, str]:
-    """ETag/If-None-Match 対応の API 取得（304 はキャッシュ JSON を使う）。"""
-    url = (f"{cfg.api_base}/v1/desired?"
-           + urllib.parse.urlencode({"agent": cfg.agent}))
-    cache_json, etag_file = _desired_cache_paths(cfg)
-    headers = {"Accept": "application/json",
-               "User-Agent": f"muse-brain-client/{CLIENT_VERSION}"}
-    if cfg.token:
-        headers["Authorization"] = f"Bearer {cfg.token}"
-    if etag_file.is_file() and cache_json.is_file():
-        try:
-            etag = etag_file.read_text(encoding="utf-8").strip()
-            if etag:
-                headers["If-None-Match"] = etag
-        except OSError:
-            pass
-    headers.update(sign_headers("GET", url, None, cfg.token))
-    code, resp_headers, body = _http_send(
-        "GET", url, headers, None, cfg.timeout)
-    etag = resp_headers.get("ETag") if resp_headers is not None else None
-    if code == 304 and cache_json.is_file():
-        cached = json.loads(cache_json.read_text(encoding="utf-8"))
-        return validate_desired(cached), "api"
-    if code >= 400 or code == 304:
-        raise ClientError(f"GET /v1/desired: HTTP {code}")
-    try:
-        desired = json.loads(body.decode("utf-8")) if body else {}
-        if "schema" not in desired and isinstance(desired.get("desired"), dict):
-            desired = desired["desired"]
-        desired = validate_desired(desired)
-    except ValueError as exc:
-        raise ClientError(f"GET /v1/desired: bad response ({exc})") from exc
-    try:
-        cache_json.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = json.dumps(desired, ensure_ascii=False, sort_keys=True)
-        _atomic_cache_write(cache_json, payload)
-        if etag:
-            _atomic_cache_write(etag_file, etag)
-    except OSError:
-        pass
-    return desired, "api"
-
-
 def fetch_desired(cfg: Config) -> tuple[dict, str]:
-    """(desired, source) を返す。API 優先、失敗時はローカル repo へフォールバック。"""
-    errors: list[str] = []
-    if cfg.api_base:
-        try:
-            return _fetch_desired_api(cfg)
-        except Exception as exc:  # ネットワーク・HTTP・検証すべてフォールバック対象
-            errors.append(f"api: {type(exc).__name__}: {exc}")
-    for path in local_desired_candidates(cfg):
-        if path.is_file():
-            desired = json.loads(path.read_text(encoding="utf-8"))
-            return validate_desired(desired), f"local:{path}"
-    detail = "; ".join(errors) if errors else "api_base not configured"
-    raise ClientError(f"desired unavailable ({detail}); no local desired JSON found")
+    """deploy clone から desired をローカル生成して (desired, source) を返す。
+
+    git（deploy clone の HEAD）が期待 hash の出所。API 取得・ETag キャッシュ・
+    ローカル JSON fallback は使わない。生成は決定論（render を含む）。
+    """
+    repo = Path(cfg.deploy_repo)
+    if not repo.is_dir():
+        raise ClientError(f"deploy repo not found: {repo}")
+    try:
+        desired = desired_state.build_desired_state(repo, cfg.agent)
+        desired = validate_desired(desired)
+    except ClientError:
+        raise
+    except Exception as exc:
+        raise ClientError(
+            f"desired generation failed ({type(exc).__name__}): {exc}") from exc
+    return desired, f"deploy:{repo}"
 
 
 # --------------------------------------------------------------------------

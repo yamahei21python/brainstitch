@@ -29,9 +29,9 @@ AUTO_ENV_KEYS = (
     "MUSE_BRAIN_TOKEN_FILE", "MUSE_BRAIN_API_BASE",
 )
 
-# 正本反映の段階（この順に進む。「反映完了」は DESIRED_GENERATED のみ）
-STAGES = ("LOCAL_COMMIT_READY", "PUSHED", "PR_CREATED", "MERGED",
-          "DESIRED_GENERATED")
+# 正本反映の段階（この順に進む。「反映完了」は MERGED のみ）。
+# desired は deploy clone のローカル生成が正本のため desired 生成待ちは無い。
+STAGES = ("LOCAL_COMMIT_READY", "PUSHED", "PR_CREATED", "MERGED")
 
 STAGE_RANK = {name: i for i, name in enumerate(STAGES)}
 
@@ -189,22 +189,6 @@ def delete_remote_branch(app, branch: str) -> dict:
                 "error": type(exc).__name__}
 
 
-def dispatch_publish_desired(app, ref: str = "main") -> dict:
-    """main 反映後に publish-desired workflow を即時起動する（best-effort）。
-
-    失敗しても publish 自体は成功扱いだが、結果を明示して返す。
-    """
-    slug = app.repo_slug
-    try:
-        result = app.api(
-            "POST", f"/repos/{slug}/actions/workflows/publish-desired.yml/dispatches",
-            {"ref": ref})
-        return {"dispatched": True, "result": bool(result) or True}
-    except Exception as exc:
-        return {"dispatched": False, "error": type(exc).__name__,
-                "detail": str(exc)[:200]}
-
-
 def stage_of(flags: dict) -> str:
     """成果フラグから最も進んだ段階名を返す。"""
     reached = "LOCAL_COMMIT_READY"
@@ -212,7 +196,6 @@ def stage_of(flags: dict) -> str:
         ("pushed", "PUSHED"),
         ("pr_created", "PR_CREATED"),
         ("merged", "MERGED"),
-        ("desired_generated", "DESIRED_GENERATED"),
     ]
     for key, name in order:
         if flags.get(key):
@@ -221,4 +204,4 @@ def stage_of(flags: dict) -> str:
 
 
 def is_complete(stage: str) -> bool:
-    return STAGE_RANK.get(stage, -1) >= STAGE_RANK["DESIRED_GENERATED"]
+    return STAGE_RANK.get(stage, -1) >= STAGE_RANK["MERGED"]

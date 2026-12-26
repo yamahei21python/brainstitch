@@ -52,20 +52,11 @@ function makeD1(db) {
   };
 }
 
-function makeKV(initial = {}) {
-  const map = new Map(Object.entries(initial));
-  return {
-    _map: map,
-    async get(key) { return map.has(key) ? map.get(key) : null; },
-  };
-}
-
 function setup() {
   const db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  const kv = makeKV();
-  const store = createD1Store({ DB: makeD1(db), DESIRED_KV: kv });
-  return { db, kv, store };
+  const store = createD1Store({ DB: makeD1(db) });
+  return { db, store };
 }
 
 test("schema.sql is idempotent and creates expected tables", { skip }, () => {
@@ -118,27 +109,6 @@ test("agents: upsert / rotate / disable / activity / admin events", { skip }, as
   assert.deepEqual(events.map((e) => e.event),
     ["token_disable", "token_issue_or_rotate"]);
   assert.equal(events[0].actor, "admin");
-});
-
-test("desired: inline and content-addressable blob pointer", { skip }, async () => {
-  const { kv, store } = setup();
-  const desired = { schema: 1, agent: "A", commit: "abc" };
-  kv._map.set("desired:A", JSON.stringify(desired));
-  assert.deepEqual(await store.getDesired("A"), desired);
-
-  const text = JSON.stringify(desired);
-  const digest = sha(text);
-  kv._map.set("desired:A", JSON.stringify({ $blob: digest }));
-  kv._map.set(`desired-blob:${digest}`, text);
-  assert.deepEqual(await store.getDesired("A"), desired);
-
-  kv._map.set("desired:A", JSON.stringify({ $blob: "0".repeat(64) }));
-  assert.equal(await store.getDesired("A"), null);
-
-  kv._map.set("desired:A", "{not json");
-  assert.equal(await store.getDesired("A"), null);
-  assert.equal(await createD1Store({ DB: makeD1(new DatabaseSync(":memory:")), DESIRED_KV: null })
-    .getDesired("A"), null);
 });
 
 test("status / drift events / proposals persist and parse payload", { skip }, async () => {

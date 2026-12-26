@@ -2,7 +2,7 @@
 
 対象は配布スクリプト配置と symlink 張り直し・content-sync（copy）のみ:
   - 通常ファイルの上書き・削除はしない
-  - 配置元（repo）の hash が desired と一致する場合だけ配置する
+  - 配置元（deploy clone）の hash が desired と一致する場合だけ配置する
   - 配置は一時ファイル経由の原子的な置換
 repair --apply は client.lock で同時実行を排他する。
 """
@@ -50,7 +50,7 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
     for script in desired["scripts"]:
         if ("script", script["path"]) not in drift_keys:
             continue
-        source = _safe_join(cfg.repo, script["path"])
+        source = _safe_join(cfg.deploy_repo, script["path"])
         if cfg.scripts_dir is None:
             actions.append(RepairAction(
                 "install_script", script["path"], str(source), str(source), False,
@@ -72,7 +72,7 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
     for hook in desired["hooks"]:
         if ("hook", hook["id"]) not in drift_keys:
             continue
-        source = cfg.repo / "tools-dist" / "hooks" / f"{hook['id']}.sh"
+        source = cfg.deploy_repo / "tools-dist" / "hooks" / f"{hook['id']}.sh"
         if cfg.hooks_dir is None:
             continue  # 配置先不明。登録系の乖離はアダプタ層の担当
         destination = cfg.hooks_dir / f"{hook['id']}.sh"
@@ -91,7 +91,7 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
             continue
         destination = _safe_join(cfg.home, core["key"])
         source_rel = core.get("source") or core["key"]
-        source = _safe_join(cfg.repo, source_rel)
+        source = _safe_join(cfg.deploy_repo, source_rel)
         if destination is None or source is None:
             actions.append(RepairAction("relink_core_file", core["key"],
                                         str(source), str(destination), False,

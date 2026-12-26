@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import {
-  MAX_ITEMS, checkConformance, validateDesired,
-} from "../src/validate.js";
+import { MAX_ITEMS } from "../src/validate.js";
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -30,38 +28,6 @@ const DESIRED = {
   ],
   scripts: [{ path: "tool.sh", sha256: sha("tool v1") }],
 };
-
-test("validateDesired rejects oversized arrays", () => {
-  assert.equal(validateDesired(DESIRED), null);
-  for (const key of ["hooks", "core_files", "scripts"]) {
-    const big = JSON.parse(JSON.stringify(DESIRED));
-    const item = big[key][0];
-    const idField = { hooks: "id", core_files: "key", scripts: "path" }[key];
-    big[key] = Array.from({ length: MAX_ITEMS + 1 }, (_, i) => ({
-      ...item, [idField]: `${item[idField]}-${i}`,
-    }));
-    assert.match(validateDesired(big), new RegExp(`${key}.*at most`));
-  }
-});
-
-test("checkConformance ignores enabled:false core files", () => {
-  const measured = {
-    scripts: [{ path: "tool.sh", exists: true, sha256: sha("tool v1") }],
-    core_files: [
-      { key: "AGENTS.md", exists: true, sha256: sha("agents") },
-      // disabled core は home 側が違っても drift にしない
-      { key: "MEMORY.md", exists: true, sha256: sha("local memory") },
-    ],
-    hooks: [{
-      id: "muse-brain-heal", script_exists: true,
-      script_sha256: sha("heal"), registered: true, poll_sec: 300,
-      enabled: true,
-    }],
-  };
-  const result = checkConformance(DESIRED, measured);
-  assert.equal(result.conformance, "ok");
-  assert.deepEqual(result.drifts, []);
-});
 
 test("desired.schema.json matches generated fields and caps", () => {
   const schema = JSON.parse(readFileSync(

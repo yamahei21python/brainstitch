@@ -121,11 +121,29 @@ _drift_wake=""
 if grep -q '"needs_agent": true' "$_drift_json"; then
   _drift_wake="$(cat "$_drift_json")"
 fi
+# status 定期報告（2026-12-26）: desired は deploy clone のローカル生成、
+# status は POST /v1/status へ送る。pull/materialize 直後と各 poll の両方で
+# 呼ぶ。desired_commit（HEAD）+ core_hashes が同一なら送信抑制（state は
+# heartbeat と共有）。失敗は次回リトライし、連続失敗で needs_agent=true。
+_status_json="$STATE/status-report.json"
+_status_tool_repo="$HEAL_REPO"
+[ -f "$_status_tool_repo/tools/status_report.py" ] || _status_tool_repo="$REPO"
+if [ -f "$_status_tool_repo/tools/status_report.py" ]; then
+  "$PY" "$_status_tool_repo/tools/status_report.py" \
+    --state "$MB_STATE_BASE/status-report" \
+    > "$_status_json" 2>> "$STATE/heal.log" || true
+else
+  echo '{"needs_agent": false, "action": "skipped", "reason": "status_report.py が無い"}' > "$_status_json"
+fi
+_status_wake=""
+if grep -q '"needs_agent": true' "$_status_json"; then
+  _status_wake="$(cat "$_status_json")"
+fi
 if [ "$_heal_ok" = "0" ]; then
-  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\", \"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
-elif [ -n "$_pull_wake" ] || [ -n "$_sync_wake" ] || [ -n "$_drift_wake" ]; then
-  wake "muse-brain 同期乖離（auto-pull/script-sync/drift-check）" \
-    "{\"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}}"
+  wake "muse-brain heal failed" "{\"log\": \"$STATE/heal.log\", \"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}, \"status_report\": ${_status_wake:-null}}"
+elif [ -n "$_pull_wake" ] || [ -n "$_sync_wake" ] || [ -n "$_drift_wake" ] || [ -n "$_status_wake" ]; then
+  wake "muse-brain 同期乖離（auto-pull/script-sync/drift-check/status-report）" \
+    "{\"auto_pull\": ${_pull_wake:-null}, \"script_sync\": ${_sync_wake:-null}, \"drift\": ${_drift_wake:-null}, \"status_report\": ${_status_wake:-null}}"
 else
   silent "heal ok" '{}'
 fi
