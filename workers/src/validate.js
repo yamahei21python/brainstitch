@@ -65,7 +65,7 @@ function isOptionalString(v, max = 512) {
 
 export const STATUS_FIELDS = new Set([
   "schema", "agent", "reported_at", "desired_commit", "desired_source",
-  "conformance", "drifts", "measured", "client", "core_hashes",
+  "conformance", "drifts", "home_ahead", "measured", "client", "core_hashes",
 ]);
 export const DRIFT_FIELDS = new Set([
   "kind", "target", "reason", "expected_sha256", "actual_sha256",
@@ -75,7 +75,7 @@ export const MEASURED_SCRIPT_FIELDS = new Set([
   "path", "location", "exists", "sha256", "is_symlink",
 ]);
 export const MEASURED_CORE_FIELDS = new Set([
-  "key", "method", "location", "exists", "sha256", "is_symlink",
+  "key", "method", "location", "exists", "sha256", "is_symlink", "size",
 ]);
 export const MEASURED_HOOK_FIELDS = new Set([
   "id", "script_exists", "script_sha256", "registered", "poll_sec", "enabled",
@@ -84,23 +84,27 @@ export const CLIENT_FIELDS = new Set(["version", "platform"]);
 export const DRIFT_PROPOSAL_FIELDS = new Set([
   "agent", "kind", "target", "proposed_sha256", "reason",
 ]);
-function validateDrifts(drifts) {
-  if (!Array.isArray(drifts) || drifts.length > MAX_ITEMS) return "drifts invalid";
-  for (const d of drifts) {
-    if (!isPlainObject(d)) return "drifts[] invalid";
-    const unknown = unknownKey(d, DRIFT_FIELDS, "$.drifts[]");
+function validateDriftList(list, name) {
+  if (!Array.isArray(list) || list.length > MAX_ITEMS) return `${name} invalid`;
+  for (const d of list) {
+    if (!isPlainObject(d)) return `${name}[] invalid`;
+    const unknown = unknownKey(d, DRIFT_FIELDS, `$.${name}[]`);
     if (unknown) return `unknown field: ${unknown}`;
     if (!isNonEmptyString(d.kind, 64) || !isNonEmptyString(d.target, 512)) {
-      return "drifts[].kind/target invalid";
+      return `${name}[].kind/target invalid`;
     }
-    if (!isNonEmptyString(d.reason, 128)) return "drifts[].reason invalid";
+    if (!isNonEmptyString(d.reason, 128)) return `${name}[].reason invalid`;
     for (const k of ["expected_sha256", "actual_sha256"]) {
       if (d[k] !== null && d[k] !== undefined && !isSha256(d[k])) {
-        return `drifts[].${k} invalid`;
+        return `${name}[].${k} invalid`;
       }
     }
   }
   return null;
+}
+
+function validateDrifts(drifts) {
+  return validateDriftList(drifts, "drifts");
 }
 
 function validateMeasured(measured) {
@@ -140,6 +144,10 @@ function validateMeasured(measured) {
     }
     if (c.sha256 !== null && c.sha256 !== undefined && !isSha256(c.sha256)) {
       return "measured.core_files[].sha256 invalid";
+    }
+    if (c.size !== null && c.size !== undefined
+        && (!Number.isInteger(c.size) || c.size < 0)) {
+      return "measured.core_files[].size invalid";
     }
   }
   for (const h of measured.hooks) {
@@ -206,6 +214,7 @@ export function validateStatusPayload(payload) {
     }
   }
   return validateDrifts(payload.drifts ?? [])
+    ?? validateDriftList(payload.home_ahead ?? [], "home_ahead")
     ?? validateMeasured(payload.measured)
     ?? validateCoreHashes(payload.core_hashes);
 }

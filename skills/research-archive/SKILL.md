@@ -35,6 +35,9 @@ imozuru本体は編集しない。このスキルは保存形式と同期だけ�
    配置は `imozuru/<agent>/<話題>/...`＋状態写し
    `imozuru/_state/<agent>/<話題>.topic.json`＋
    `imozuru/_catalog/<agent>.jsonl`。差分のみ、削除なし、共有リンクなし。
+   `manifest.jsonl` 自体も同期対象（Box情報反映済みの最終内容を最後に上げる）。
+   Box一覧取得に失敗した場合は重複防止のため `--apply` を中止する
+   （dry-runは注意書き付きで計画だけ出す）。
    `--apply` は承認ゲート後。初回全量同期apply・cron有効化は別途承認。
    最終更新5分未満はdebounce保留（`--debounce-minutes`で変更可）。
    `slimmed_files` に載るファイルは再アップロードしない（tombstone）。

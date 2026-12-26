@@ -22,9 +22,13 @@ from client_core import (  # noqa: E402
     _safe_join,
     measure_file,
 )
+from ingest_keys import (  # noqa: E402
+    INGEST_HOME_KEYS, SHRINK_GUARD_MIN_BYTES, SHRINK_GUARD_RATIO,
+)
 
 __all__ = [
-    "load_hook_registry", "hook_script_path", "measure_local", "detect_drift",
+    "load_hook_registry", "hook_script_path", "measure_local",
+    "core_source_sizes", "classify_core", "detect_drift",
     "build_status", "assert_no_body", "report_status",
 ]
 
@@ -90,9 +94,16 @@ def measure_local(cfg: Config, desired: dict) -> dict:
         # コアファイルの「あるべき配置先」は home。repo 内の正本で代替計測すると
         # 未配置・symlink 消失を見逃すため、home のみを計測する。
         key = core["key"]
-        measured = measure_file(_safe_join(cfg.home, key))
+        path = _safe_join(cfg.home, key)
+        measured = measure_file(path)
+        size = None
+        if measured["exists"]:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                size = None
         core_files.append({"key": key, "method": core["method"],
-                           "location": "home", **measured})
+                           "location": "home", **measured, "size": size})
 
     hooks = []
     for hook in desired["hooks"]:
@@ -121,8 +132,43 @@ def measure_local(cfg: Config, desired: dict) -> dict:
 # 乖離検知（hash 照合）
 # --------------------------------------------------------------------------
 
-def detect_drift(desired: dict, measured: dict) -> list[dict]:
+def core_source_sizes(repo: Path, desired: dict) -> dict[str, int | None]:
+    """desired の生成元（deploy clone 相対 source）の byte 数を返す。
+
+    shrink 歯止め（home が生成物の50%未満）判定用。source 不在は None。
+    """
+    out: dict[str, int | None] = {}
+    for core in desired.get("core_files") or []:
+        if not isinstance(core, dict) or not core.get("key"):
+            continue
+        source_rel = core.get("source")
+        size = None
+        if isinstance(source_rel, str) and source_rel:
+            path = _safe_join(Path(repo), source_rel)
+            try:
+                if path is not None and path.is_file():
+                    size = path.stat().st_size
+            except OSError:
+                size = None
+        out[core["key"]] = size
+    return out
+
+
+def classify_core(desired: dict, measured: dict,
+                  ingest_home_keys: frozenset[str] | set[str] | tuple = (),
+                  expected_sizes: dict[str, int | None] | None = None,
+                  ) -> tuple[list[dict], list[dict]]:
+    """core/script/hook を照合し (drifts, home_ahead) を返す。
+
+    - drift: conformance を落とす（非 ingest の hash_mismatch、missing、
+      not_symlink、script/hook 不一致、ingest でも空/欠落/著しい縮小）。
+    - home_ahead: ingest 対象キーの hash_mismatch で、home が生成物より
+      極端に小さくないもの（夜間 ingest 前に home が進む正常動作）。
+    """
     drifts: list[dict] = []
+    home_ahead: list[dict] = []
+    ingest = set(ingest_home_keys or ())
+    sizes = expected_sizes or {}
 
     def add(kind: str, target: str, reason: str,
             expected: str | None = None, actual: str | None = None) -> None:
@@ -145,17 +191,42 @@ def detect_drift(desired: dict, measured: dict) -> list[dict]:
         # （MEMORY/alignment 等の恒常 drift 防止。修復側も同様に除外）。
         if core.get("enabled") is False:
             continue
-        m = measured_core.get(core["key"], {})
+        key = core["key"]
+        m = measured_core.get(key, {})
         if not m.get("exists"):
-            add("core_file", core["key"], "missing", core["sha256"], None)
+            # ingest 対象でも home 欠落は drift（古い/消えた home を見逃さない）
+            add("core_file", key, "missing", core["sha256"], None)
             continue
         if core["method"] == "symlink" and m.get("location") == "home" \
                 and not m.get("is_symlink"):
-            add("core_file", core["key"], "not_symlink",
+            add("core_file", key, "not_symlink",
                 core["sha256"], m.get("sha256"))
-        elif m.get("sha256") != core["sha256"]:
-            add("core_file", core["key"], "hash_mismatch",
-                core["sha256"], m.get("sha256"))
+            continue
+        if m.get("sha256") == core["sha256"]:
+            continue
+        if key in ingest:
+            expected_size = sizes.get(key)
+            actual_size = m.get("size")
+            shrunk = (
+                expected_size is None or actual_size is None
+                or actual_size == 0
+                or (expected_size >= SHRINK_GUARD_MIN_BYTES
+                    and actual_size < expected_size * SHRINK_GUARD_RATIO)
+            )
+            if shrunk:
+                # 方向不明・痩せた home は home_ahead と断定せず drift
+                add("core_file", key, "hash_mismatch",
+                    core["sha256"], m.get("sha256"))
+            else:
+                home_ahead.append({
+                    "kind": "core_file", "target": key,
+                    "reason": "home_ahead",
+                    "expected_sha256": core["sha256"],
+                    "actual_sha256": m.get("sha256"),
+                })
+            continue
+        add("core_file", key, "hash_mismatch",
+            core["sha256"], m.get("sha256"))
 
     measured_hooks = {h["id"]: h for h in measured["hooks"]}
     for hook in desired["hooks"]:
@@ -173,11 +244,22 @@ def detect_drift(desired: dict, measured: dict) -> list[dict]:
                 add("hook", hook["id"], "disabled")
             if isinstance(m.get("poll_sec"), int) and m["poll_sec"] != hook["poll_sec"]:
                 add("hook", hook["id"], "poll_mismatch")
+    return drifts, home_ahead
+
+
+def detect_drift(desired: dict, measured: dict,
+                 ingest_home_keys: frozenset[str] | set[str] | tuple = (),
+                 expected_sizes: dict[str, int | None] | None = None,
+                 ) -> list[dict]:
+    """drift 一覧（後方互換の入口）。home_ahead は含めない。"""
+    drifts, _home_ahead = classify_core(
+        desired, measured, ingest_home_keys, expected_sizes)
     return drifts
 
 
 def build_status(cfg: Config, desired: dict, desired_source: str,
-                 measured: dict, drifts: list[dict]) -> dict:
+                 measured: dict, drifts: list[dict],
+                 home_ahead: list[dict] | None = None) -> dict:
     # 変更制御 ACK 用: ホーム固定パスの現物 hash を key→sha256 で併記する
     # （本文は載せない。既存 status_reports を拡張するだけで新しい ACK 基盤は作らない）。
     core_hashes = {
@@ -192,6 +274,7 @@ def build_status(cfg: Config, desired: dict, desired_source: str,
         "desired_source": desired_source.split(":", 1)[0],  # deploy のみ
         "conformance": "ok" if not drifts else "drift",
         "drifts": drifts,
+        "home_ahead": list(home_ahead or []),
         "core_hashes": core_hashes,
         "measured": measured,
         "client": {"version": CLIENT_VERSION, "platform": platform.system()},

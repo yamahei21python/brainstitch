@@ -527,6 +527,61 @@ class RolloutStatusTest(IsolatedEnvTestCase):
                 self.assertIsNone(
                     change_status.expected_core_hashes(wt, "TestMuse"))
 
+    def test_ingest_affected_key_blocks_until_hash_matches(self):
+        # 変更が ingest 対象キー（MEMORY.md 等）に触れる場合、home_ahead の
+        # 不一致では materialized にしない（hash 一致まで fetched）。
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(Path(tmp))
+            (repo / "a").write_text("1\n")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-qm", "c1")
+            c1 = _git(repo, "rev-parse", "HEAD")
+            expected = {"MEMORY.md": "n" * 64}
+            home_ahead = [{
+                "kind": "core_file", "target": "MEMORY.md",
+                "reason": "home_ahead", "expected_sha256": "n" * 64,
+                "actual_sha256": "o" * 64}]
+            st = {"desired_commit": c1, "conformance": "ok",
+                  "home_ahead": home_ahead,
+                  "core_hashes": {"MEMORY.md": "o" * 64}}
+            res = change_status.derive_agent_state(
+                repo, c1, ["MEMORY.md"], st, expected)
+            self.assertEqual(res["state"], "fetched")
+            self.assertTrue(any("hash mismatch: MEMORY.md" in r
+                                for r in res["reasons"]))
+            # 一致すれば materialized
+            st_ok = {**st, "core_hashes": {"MEMORY.md": "n" * 64}}
+            res2 = change_status.derive_agent_state(
+                repo, c1, ["MEMORY.md"], st_ok, expected)
+            self.assertEqual(res2["state"], "materialized")
+
+    def test_home_ahead_does_not_block_unrelated_change(self):
+        # ingest 対象キーに触れない変更は home_ahead（home 先行）があっても
+        # conformance ok なら materialized 可。
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(Path(tmp))
+            (repo / "a").write_text("1\n")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-qm", "c1")
+            c1 = _git(repo, "rev-parse", "HEAD")
+            expected = {"USER.md": "u" * 64, "MEMORY.md": "n" * 64}
+            st = {"desired_commit": c1, "conformance": "ok",
+                  "core_hashes": {"USER.md": "u" * 64,
+                                  "MEMORY.md": "o" * 64},
+                  "home_ahead": [{
+                      "kind": "core_file", "target": "MEMORY.md",
+                      "reason": "home_ahead",
+                      "expected_sha256": "n" * 64,
+                      "actual_sha256": "o" * 64}]}
+            res = change_status.derive_agent_state(
+                repo, c1, ["USER.md"], st, expected)
+            self.assertEqual(res["state"], "materialized")
+            self.assertEqual(res["verified_keys"], ["USER.md"])
+            # affected なし（rules/tools 等）も materialized
+            res2 = change_status.derive_agent_state(
+                repo, c1, [], st, expected)
+            self.assertEqual(res2["state"], "materialized")
+
     def test_rollout_status_uses_local_render_not_desired_api(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = make_deploy_repo(Path(tmp) / "repo")

@@ -516,6 +516,10 @@ test("POST /v1/status stores client-declared conformance as-is", async () => {
       expected_sha256: sha("tool v1"), actual_sha256: sha("tampered"),
     }],
     core_hashes: { "AGENTS.md": sha("agents") },
+    home_ahead: [{
+      kind: "core_file", target: "MEMORY.md", reason: "home_ahead",
+      expected_sha256: sha("memory"), actual_sha256: sha("memory-home"),
+    }],
   });
   const res = await handler(req("/v1/status", {
     method: "POST", token: "agent-token", body: drifted,
@@ -523,6 +527,7 @@ test("POST /v1/status stores client-declared conformance as-is", async () => {
   assert.equal(res.status, 201);
   assert.equal((await res.json()).conformance, "drift");
   assert.equal(store._statuses[0].conformance, "drift");
+  assert.equal(store._statuses[0].payload.home_ahead[0].target, "MEMORY.md");
   assert.equal(store._statuses[0].desired_commit, "abc1234");
   assert.equal(store._statuses[0].payload.core_hashes["AGENTS.md"], sha("agents"));
   assert.equal(store._driftEvents.length, 1);

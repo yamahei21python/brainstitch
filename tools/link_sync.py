@@ -18,6 +18,7 @@ from brain_common import (  # noqa: E402
     repo_lock, sha256_bytes, sha256_file,
 )
 from link_render import fixed_path_map, render  # noqa: E402
+from ingest_keys import INGEST_SYNC_KEYS  # noqa: E402
 
 __all__ = [
     "SYNC_KEYS", "_SYNC_DEFAULTS", "load_sync_modes", "_sync_key",
@@ -177,8 +178,7 @@ def _content_sync_entry_inner(repo, home, agent, entry, key, state,
     # enabled 化したため対象へ追加: alignment は要約生成物が home 全文
     # より大幅に小さい、skills_yaml は雛形（空entries）の agent があり、
     # 有効化直後の上書きで home を消す経路を止める。
-    if key in ("memory_index", "alignment_summary", "skills_yaml") \
-            and fixed.is_file():
+    if key in INGEST_SYNC_KEYS and fixed.is_file():
         fixed_size = fixed.stat().st_size
         if fixed_size >= 1024 and len(src_bytes) < fixed_size * 0.5:
             row.update({"source_bytes": len(src_bytes),
@@ -366,7 +366,13 @@ def heal(repo: Path, home: Path, agent: str, state_dir: Path | None = None,
                     repo, home, agent, entry, key, state, backup_root,
                     dry_run, enabled))
                 continue
-            switched = fixed.is_symlink() or str(fixed) in state
+            # generated かつ symlink 方式の固定パス（people/groups INDEX）は
+            # 実ファイル化していても正規の生成物なので heal 対象にする
+            # （_heal_generated が ingest 退避 → render → relink する）。
+            generated_symlink = (entry["kind"] == "generated"
+                                 and mode["method"] == "symlink")
+            switched = (fixed.is_symlink() or str(fixed) in state
+                        or generated_symlink)
             if not only and not switched:
                 results.append({**_label(entry),
                                 "action": "skip-unswitched-real-file"})

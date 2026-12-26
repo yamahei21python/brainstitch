@@ -40,7 +40,7 @@ def main():
         args = json.loads(argv[argv.index("--arguments-json") + 1])
         if name == "who_am_i":
             print(json.dumps({"result": {"content": [{"text": json.dumps(
-                {"spaceUsed": 12345, "spaceAmount": 10737418240})} ]}}))
+                {"spaceUsed": 12345, "spaceAmount": 10 * 1024**3})} ]}}))
             return 0
         if name == "list_folder_content_by_folder_id":
             if os.environ.get("STUB_FAIL_LIST"):

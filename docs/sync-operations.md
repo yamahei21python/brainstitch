@@ -175,8 +175,18 @@ python3 tools/worker_admin.py summary --stale-sec 3600
 
 - `conformance`: `ok` / `drift` / `unknown`。desired は Workers に持たない
   ため、クライアントが deploy clone のローカル生成 desired と `measured` を
-  照合した申告値（`conformance` / `drifts` / `core_hashes` / `desired_commit`）
-  をそのまま保存・集計する（サーバ側再照合は行わない）。
+  照合した申告値（`conformance` / `drifts` / `home_ahead` / `core_hashes` /
+  `desired_commit`）をそのまま保存・集計する（サーバ側再照合は行わない）。
+- `home_ahead`: ingest 対象キー（`tools/ingest_keys.py` が単一正本:
+  `memory_index` / `alignment_summary` / `skills_yaml`）の hash_mismatch は
+  home が正本より新しい正常な home 先行として `home_ahead` に載せ、
+  conformance を落とさない。ただし home が空・欠落・生成物の50%未満
+  （shrink guard 基準）なら方向不明として従来どおり `drift`。非 ingest
+  キーの不一致・script/hook 不一致は従来どおり `drift`。repair は
+  `home_ahead` を上書きしない。
+- people/groups INDEX が実ファイル（not_symlink）の場合は drift のまま。
+  heal は generated + symlink 方式の固定パスを実ファイルでも ingest 退避
+  してから render → relink する（`link_sync.heal`）。
 - `drift_count`: 最新 status の乖離件数
 - `stale`: 最終受信が閾値より古い（status 未報告も stale。定期報告の
   停止検知）
