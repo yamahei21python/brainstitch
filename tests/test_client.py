@@ -509,6 +509,47 @@ class TestIngestHomeAhead(unittest.TestCase):
             client.apply_repairs(actions)
             self.assertEqual(path.read_text(encoding="utf-8"), before)
 
+    def test_repair_ignores_home_ahead_even_if_passed_in_drift_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = IngestFixture(Path(tmp))
+            for key in ("MEMORY.md",
+                        "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md",
+                        "config/skills.yaml"):
+                self._append(fx.home / key)
+            desired, status, _drifts = client.run_check(fx.cfg)
+            self.assertTrue(status["home_ahead"])
+            #  defensive: reason=home_ahead の項目が drifts に混ざっても
+            # repair は上書き計画を作らない（hash 一致まで ingest 待ち）。
+            actions = client.plan_repairs(
+                fx.cfg, desired, list(status["home_ahead"]))
+            self.assertEqual(actions, [])
+
+    def test_small_ingest_shrink_is_drift_not_home_ahead(self):
+        # 50%超の縮小は小さいファイルでも home_ahead にせず drift。
+        import client_measure
+        desired = {
+            "scripts": [], "hooks": [],
+            "core_files": [{
+                "key": "config/skills.yaml", "method": "copy",
+                "enabled": True, "sha256": "a" * 64,
+            }],
+        }
+        measured = {
+            "scripts": [], "hooks": [],
+            "core_files": [{
+                "key": "config/skills.yaml", "method": "copy",
+                "location": "home", "exists": True,
+                "is_symlink": False, "sha256": "b" * 64, "size": 100,
+            }],
+        }
+        drifts, home_ahead = client_measure.classify_core(
+            desired, measured, {"config/skills.yaml"},
+            {"config/skills.yaml": 300})
+        self.assertEqual(home_ahead, [])
+        self.assertEqual(
+            [(d["target"], d["reason"]) for d in drifts],
+            [("config/skills.yaml", "hash_mismatch")])
+
 
 if __name__ == "__main__":
     unittest.main()

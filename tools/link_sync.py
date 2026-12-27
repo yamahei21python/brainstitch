@@ -18,7 +18,10 @@ from brain_common import (  # noqa: E402
     repo_lock, sha256_bytes, sha256_file,
 )
 from link_render import fixed_path_map, render  # noqa: E402
-from ingest_keys import INGEST_SYNC_KEYS  # noqa: E402
+from ingest_keys import (  # noqa: E402
+    INGEST_HOME_KEY, INGEST_SYNC_KEYS, SHRINK_GUARD_MIN_BYTES,
+    SHRINK_GUARD_RATIO,
+)
 
 __all__ = [
     "SYNC_KEYS", "_SYNC_DEFAULTS", "load_sync_modes", "_sync_key",
@@ -42,12 +45,12 @@ SYNC_KEYS = {
     "IDENTITY.md": "identity_md",
     "TOOLS.md": "tools_md",
     "USER.md": "user_md",
-    "MEMORY.md": "memory_index",
-    "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md": "alignment_summary",
     "memory/people/INDEX.md": "people_index",
     "memory/groups/INDEX.md": "groups_index",
-    "config/skills.yaml": "skills_yaml",
 }
+# ingest 対象3キーの固定パス→syncキーは ingest_keys.py を単一正本にする。
+for _ingest_sync_key, _home_rel in INGEST_HOME_KEY.items():
+    SYNC_KEYS[_home_rel] = _ingest_sync_key
 
 # modes.yaml に記載が無い場合の既定（安全側: 未切替は off）
 _SYNC_DEFAULTS = {
@@ -58,10 +61,9 @@ _SYNC_DEFAULTS = {
     "soul_md": ("content-sync", True),
     "identity_md": ("content-sync", True),
     "agents_md": ("content-sync", False),
-    "memory_index": ("content-sync", False),
-    "alignment_summary": ("content-sync", False),
-    "skills_yaml": ("content-sync", False),
 }
+for _ingest_sync_key in INGEST_SYNC_KEYS:
+    _SYNC_DEFAULTS[_ingest_sync_key] = ("content-sync", False)
 
 
 def load_sync_modes(repo: Path, agent: str) -> dict:
@@ -180,7 +182,8 @@ def _content_sync_entry_inner(repo, home, agent, entry, key, state,
     # 有効化直後の上書きで home を消す経路を止める。
     if key in INGEST_SYNC_KEYS and fixed.is_file():
         fixed_size = fixed.stat().st_size
-        if fixed_size >= 1024 and len(src_bytes) < fixed_size * 0.5:
+        if fixed_size >= SHRINK_GUARD_MIN_BYTES \
+                and len(src_bytes) < fixed_size * SHRINK_GUARD_RATIO:
             row.update({"source_bytes": len(src_bytes),
                         "fixed_bytes": fixed_size})
             return {**row, "action": "skip-shrink-guard"}

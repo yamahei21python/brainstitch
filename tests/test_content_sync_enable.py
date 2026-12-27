@@ -98,6 +98,8 @@ class GeneratedSymlinkHealTest(unittest.TestCase):
         for key in INGEST_SYNC_KEYS:
             self.assertIn(key, link.SYNC_KEYS.values())
             self.assertTrue(link._SYNC_DEFAULTS[key][1] is False)
+        for key, rel in INGEST_HOME_KEY.items():
+            self.assertEqual(link.SYNC_KEYS[rel], key)
         self.assertEqual(
             INGEST_HOME_KEYS, frozenset(INGEST_HOME_KEY.values()))
 

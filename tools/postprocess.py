@@ -17,12 +17,15 @@ from link import (  # noqa: E402
     INDEX_CAP, RECENT_CAP, fence, render, select_units, truncate_bytes,
 )
 from scan_secrets import TOKEN_PATTERNS, load_redact_rules, redact  # noqa: E402
+from ingest_keys import (  # noqa: E402
+    SHRINK_GUARD_MIN_BYTES, SHRINK_GUARD_RATIO,
+)
 
 MAX_INGEST_BYTES = 1024 * 1024
 # フィードバック劣化ガード: archive がこの比率未満に痩せる入力は止める。
 # 小さい archive の正当な縮小まで止めないよう下限サイズも設ける。
-SHRINK_GUARD_RATIO = 0.5
-SHRINK_GUARD_MIN_ARCHIVE = 1024
+# 比率・下限は ingest_keys.py と共有する（単一正本）。
+SHRINK_GUARD_MIN_ARCHIVE = SHRINK_GUARD_MIN_BYTES
 
 ARCHIVE_PATHS = {
     "memory": "agents/{agent}/memory/archive/MEMORY.full.md",

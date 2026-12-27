@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from brain_common import (  # noqa: E402
     atomic_write, estimate_tokens, now_utc_iso,
 )
+from ingest_keys import INGEST_HOME_KEY  # noqa: E402
 
 __all__ = [
     "FENCE_OPEN", "FENCE_CLOSE", "fence", "truncate_bytes", "truncate_lines",
@@ -294,9 +295,10 @@ def fixed_path_map(repo: Path, home: Path, agent: str) -> list[dict]:
          "kind": "direct", "writer": "human"},
         {"fixed": home / "USER.md", "target": a / "USER.md",
          "kind": "direct", "writer": "memory-job"},
-        {"fixed": home / "MEMORY.md", "target": b / f"MEMORY.{agent}.md",
+        {"fixed": home / INGEST_HOME_KEY["memory_index"],
+         "target": b / f"MEMORY.{agent}.md",
          "kind": "generated", "writer": "memory-postprocess"},
-        {"fixed": home / "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md",
+        {"fixed": home / INGEST_HOME_KEY["alignment_summary"],
          "target": b / f"SUMMARY.{agent}.md", "kind": "generated",
          "writer": "alignment-postprocess"},
         {"fixed": home / "memory/people/INDEX.md",
@@ -305,6 +307,7 @@ def fixed_path_map(repo: Path, home: Path, agent: str) -> list[dict]:
         {"fixed": home / "memory/groups/INDEX.md",
          "target": b / f"GROUPS_INDEX.{agent}.md", "kind": "generated",
          "writer": "people-postprocess"},
-        {"fixed": home / "config/skills.yaml", "target": a / "config/skills.yaml",
+        {"fixed": home / INGEST_HOME_KEY["skills_yaml"],
+         "target": a / "config/skills.yaml",
          "kind": "direct", "writer": "muse-body"},
     ]

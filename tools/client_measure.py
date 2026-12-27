@@ -23,7 +23,7 @@ from client_core import (  # noqa: E402
     measure_file,
 )
 from ingest_keys import (  # noqa: E402
-    INGEST_HOME_KEYS, SHRINK_GUARD_MIN_BYTES, SHRINK_GUARD_RATIO,
+    INGEST_HOME_KEYS, SHRINK_GUARD_RATIO,
 )
 
 __all__ = [
@@ -207,10 +207,13 @@ def classify_core(desired: dict, measured: dict,
         if key in ingest:
             expected_size = sizes.get(key)
             actual_size = m.get("size")
+            # 生成物の50%未満（50%超の縮小）・空・サイズ不明は home_ahead と
+            # 断定せず drift。小さいファイルでも下限サイズで免除しない
+            # （home_ahead に取り込むと壊れた home が正本化されるため）。
             shrunk = (
                 expected_size is None or actual_size is None
                 or actual_size == 0
-                or (expected_size >= SHRINK_GUARD_MIN_BYTES
+                or (expected_size > 0
                     and actual_size < expected_size * SHRINK_GUARD_RATIO)
             )
             if shrunk:
