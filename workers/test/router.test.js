@@ -588,3 +588,135 @@ test("unknown paths do not reveal route existence without auth", async () => {
   assert.equal(
     (await handler(req("/nope", { token: "agent-token" }))).status, 404);
 });
+
+test("D1 failures return 503 d1_unavailable without internal details; non-D1 decisions still work", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+  });
+  const leaky = async () => {
+    throw new Error("D1_ERROR: daily row read limit exceeded secret-internal-detail");
+  };
+  for (const m of ["consumeRateLimit", "findAgentByTokenHash", "insertStatus", "listStatus"]) {
+    store[m] = leaky;
+  }
+  const handler = createHandler({
+    store, adminTokenHash: sha("admin-token"),
+    now: () => new Date("2026-12-27T00:02:00Z"),
+  });
+
+  // health is public and does not touch D1
+  const health = await handler(req("/v1/health"));
+  assert.equal(health.status, 200);
+
+  // POST /v1/status with D1 rate-limit failure is fail-closed 503
+  const post = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(post.status, 503);
+  const postBody = await post.json();
+  assert.deepEqual(postBody, { error: "d1_unavailable" });
+  const postText = JSON.stringify(postBody);
+  assert.ok(!postText.includes("D1_ERROR"));
+  assert.ok(!postText.includes("secret-internal-detail"));
+
+  // no token also fails closed at the IP rate-limit D1 write (503, not 401)
+  const anon = await handler(req("/v1/status", {
+    method: "POST", body: conformingStatus(),
+  }));
+  assert.equal(anon.status, 503);
+  assert.equal((await anon.json()).error, "d1_unavailable");
+
+  // D1-independent decisions are returned before D1-dependent checks
+  const desired = await handler(req("/v1/desired?agent=TestMuse", { token: "agent-token" }));
+  assert.equal(desired.status, 410);
+  const unknownAuthed = await handler(req("/nope", { token: "agent-token" }));
+  assert.equal(unknownAuthed.status, 404);
+  const unknownAnon = await handler(req("/nope"));
+  assert.equal(unknownAnon.status, 401);
+  const getStatus = await handler(req("/v1/status?agent=TestMuse", { token: "agent-token" }));
+  assert.equal(getStatus.status, 503);
+  assert.equal((await getStatus.json()).error, "d1_unavailable");
+});
+
+test("D1 failure on status save/MCP returns 503 while 401/400/404/410 stay intact", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+  });
+  const handler = createHandler({
+    store, adminTokenHash: sha("admin-token"),
+    now: () => new Date("2026-12-27T00:02:00Z"),
+  });
+  // Rate limit and auth still work; only status persistence fails.
+  store.insertStatus = async () => {
+    throw new Error("D1_ERROR: row write limit exceeded");
+  };
+
+  // Auth failure remains 401; unknown path remains 404; desired remains 410.
+  assert.equal((await handler(req("/v1/status", {
+    method: "POST", token: "wrong-token", body: conformingStatus(),
+  }))).status, 401);
+  assert.equal((await handler(req("/nope", { token: "agent-token" }))).status, 404);
+  assert.equal((await handler(req("/v1/desired?agent=TestMuse", {
+    token: "agent-token",
+  }))).status, 410);
+
+  // Payload validation remains 400 and happens before D1 insert.
+  const bad = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token",
+    body: conformingStatus({ unexpected: "x" }),
+  }));
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /unknown field/);
+
+  // Valid payload hits D1 insert failure -> 503 with reason code only.
+  const failed = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(failed.status, 503);
+  const body = await failed.json();
+  assert.deepEqual(body, { error: "d1_unavailable" });
+  assert.ok(!JSON.stringify(body).includes("D1_ERROR"));
+
+  // MCP report_status propagates the same 503 instead of becoming a 200 tool error.
+  const mcp = await handler(req("/mcp", {
+    method: "POST", token: "agent-token",
+    body: {
+      jsonrpc: "2.0", id: 11, method: "tools/call",
+      params: { name: "report_status", arguments: { status: conformingStatus() } },
+    },
+  }));
+  assert.equal(mcp.status, 503);
+  assert.equal((await mcp.json()).error, "d1_unavailable");
+
+  // GET status history fails on D1 read -> 503.
+  store.listStatus = async () => { throw new Error("D1_ERROR: row read limit exceeded"); };
+  const history = await handler(req("/v1/status?agent=TestMuse", { token: "agent-token" }));
+  assert.equal(history.status, 503);
+  assert.equal((await history.json()).error, "d1_unavailable");
+});
+
+test("IP rate-limit D1 failure is fail-closed 503 except D1-independent routes", async () => {
+  const store = createMemoryStore({
+    agents: { TestMuse: sha("agent-token") },
+  });
+  store.consumeRateLimit = async () => {
+    throw new Error("D1_ERROR: rate_limits unavailable");
+  };
+  const handler = createHandler({
+    store, adminTokenHash: sha("admin-token"),
+    now: () => new Date("2026-12-27T00:02:00Z"),
+  });
+  const blocked = await handler(req("/v1/status", {
+    method: "POST", token: "agent-token", body: conformingStatus(),
+  }));
+  assert.equal(blocked.status, 503);
+  assert.equal((await blocked.json()).error, "d1_unavailable");
+
+  // D1-independent decisions are returned even when the IP limiter's D1 is down.
+  assert.equal((await handler(req("/v1/health"))).status, 200);
+  assert.equal((await handler(req("/v1/desired?agent=TestMuse", {
+    token: "agent-token",
+  }))).status, 410);
+  assert.equal((await handler(req("/nope", { token: "agent-token" }))).status, 404);
+  assert.equal((await handler(req("/nope"))).status, 401);
+});

@@ -52,8 +52,42 @@ function clientIp(request) {
   return "unknown";
 }
 
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// D1 障害（行読み取り上限・一時障害等）は 500 ではなく 503 + 理由コードで返す。
+// 内部エラー文・秘密は応答に出さない。IP レート制限の D1 失敗も既定で
+// fail-closed（503 で止める）。
+export class D1UnavailableError extends HttpError {
+  constructor() {
+    super(503, "d1_unavailable");
+  }
+}
+
+function wrapStoreForD1(rawStore) {
+  if (!rawStore || typeof rawStore !== "object") return rawStore;
+  return new Proxy(rawStore, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      return async (...args) => {
+        try {
+          return await value.apply(target, args);
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          throw new D1UnavailableError();
+        }
+      };
+    },
+  });
+}
+
 export function createHandler({
-  store,
+  store: rawStore,
   adminTokenHash = null,
   now = () => new Date(),
   requireSignature = false,
@@ -61,6 +95,14 @@ export function createHandler({
   ipRateLimitPerMin = 120,
   signatureWindowSec = 300,
 }) {
+  const store = wrapStoreForD1(rawStore);
+
+  function desiredGone() {
+    return json(410, {
+      error: "desired endpoint removed; generate desired locally from the deploy clone",
+    });
+  }
+
   async function verifySignature(request, url, rawBody, token) {
     const tsHeader = request.headers.get("x-brain-timestamp");
     const nonce = request.headers.get("x-brain-nonce") || "";
@@ -206,17 +248,49 @@ export function createHandler({
         return json(200, { ok: true, version: API_VERSION, time: now().toISOString() });
       }
 
-      // 非公開パス（未知パス含む）は body 読込・hash・D1 の前に IP 単位で制限。
-      if (!(await enforceIpRateLimit(request))) {
-        return json(429, { error: "rate limit exceeded" });
-      }
-      // トークンが無いリクエストは body を読まずに 401。
-      if (!parseBearer(request)) return json(401, { error: "unauthorized" });
-
       const known = [
         "/v1/desired", "/v1/status", "/v1/drift-proposal", "/mcp",
         "/v1/admin/agents", "/v1/admin/summary", "/v1/admin/events",
       ];
+      const bearer = parseBearer(request);
+
+      // D1 を使わない判定（未知パス・desired 廃止）は D1 レート制限より先に返す。
+      // 認証は通常どおり照合し、D1 障害時だけ D1 非依存の結論（404 / 410）へ
+      // フォールバックする（未認証・不一致の 401 は通常どおり維持）。
+      if (!known.includes(path)) {
+        if (!bearer) return json(401, { error: "unauthorized" });
+        let auth = null;
+        try {
+          auth = await authenticate(request, url, "");
+        } catch (err) {
+          if (err instanceof D1UnavailableError) {
+            return json(404, { error: "not found" });
+          }
+          throw err;
+        }
+        if (!auth) return json(401, { error: "unauthorized" });
+        return json(404, { error: "not found" });
+      }
+      if (path === "/v1/desired" && request.method === "GET") {
+        if (!bearer) return json(401, { error: "unauthorized" });
+        let auth = null;
+        try {
+          auth = await authenticate(request, url, "");
+        } catch (err) {
+          if (err instanceof D1UnavailableError) return desiredGone();
+          throw err;
+        }
+        if (!auth) return json(401, { error: "unauthorized" });
+        return desiredGone();
+      }
+
+      // 非公開パス（未知パス含む）は body 読込・hash・D1 の前に IP 単位で制限。
+      // D1 障害時は fail-closed（503 d1_unavailable）。
+      if (!(await enforceIpRateLimit(request))) {
+        return json(429, { error: "rate limit exceeded" });
+      }
+      // トークンが無いリクエストは body を読まずに 401。
+      if (!bearer) return json(401, { error: "unauthorized" });
 
       let rawBody = "";
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -228,8 +302,6 @@ export function createHandler({
 
       const auth = await authenticate(request, url, rawBody);
       if (!auth) return json(401, { error: "unauthorized" });
-      // 未知パスは認証できた相手にだけ 404（未認証は上で 401）。
-      if (!known.includes(path)) return json(404, { error: "not found" });
       // 書き込み系に加え、GET の desired/status も agent 単位で制限する
       // （admin は enforceRateLimit 内で免除。health は公開のため対象外）。
       if (request.method === "POST" || request.method === "DELETE"
@@ -317,9 +389,7 @@ export function createHandler({
         if (request.method !== "GET") return json(405, { error: "method not allowed" });
         // desired 取得 API は廃止（deploy clone のローカル生成へ移行）。
         // 旧クライアントが失敗を観測できるよう 410 Gone を返す。
-        return json(410, {
-          error: "desired endpoint removed; generate desired locally from the deploy clone",
-        });
+        return desiredGone();
       }
       if (path === "/v1/status" && request.method === "POST") {
         return json(201, await reportStatus(auth, await readJson(rawBody)));
@@ -358,11 +428,4 @@ function randomToken() {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
 }

@@ -53,7 +53,7 @@ class _Handler(BaseHTTPRequestHandler):
             "nonce": self.headers.get("X-Brain-Nonce"),
         })
         if st.get("fail_code"):
-            self._send(st["fail_code"], {"error": "boom"})
+            self._send(st["fail_code"], {"error": st.get("fail_error", "boom")})
             return
         self._send(404, {"error": "not found"})
 
@@ -68,7 +68,7 @@ class _Handler(BaseHTTPRequestHandler):
             "timestamp": self.headers.get("X-Brain-Timestamp"),
         })
         if st.get("fail_code"):
-            self._send(st["fail_code"], {"error": "boom"})
+            self._send(st["fail_code"], {"error": st.get("fail_error", "boom")})
             return
         st["posted"] = body
         self._send(201, {"ok": True, "id": 1, "agent": body.get("agent"),
@@ -76,11 +76,12 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class _Server:
-    def __init__(self, fail_code: int | None = None):
+    def __init__(self, fail_code: int | None = None,
+                 fail_error: str = "boom"):
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.state = {
             "requests": [], "posted": None,
-            "fail_code": fail_code,
+            "fail_code": fail_code, "fail_error": fail_error,
         }
         self.thread = threading.Thread(
             target=self.httpd.serve_forever, daemon=True)
@@ -178,7 +179,31 @@ class TestClientApi(unittest.TestCase):
             with self.assertRaises(client.ClientError) as ctx:
                 client.report_status(cfg, status, dry_run=False)
             self.assertIn("HTTP 403", str(ctx.exception))
+            self.assertEqual(ctx.exception.status, 403)
+            self.assertEqual(ctx.exception.code, "boom")
             self.assertNotIn("tok-secret", str(ctx.exception))
+
+    def test_report_status_503_keeps_reason_code_for_retry_classification(self):
+        with _Server(fail_code=503, fail_error="d1_unavailable") as srv:
+            cfg = self._cfg(srv.base)
+            status = {"schema": 1, "agent": "TestMuse", "drifts": []}
+            with self.assertRaises(client.ClientError) as ctx:
+                client.report_status(cfg, status, dry_run=False)
+            self.assertEqual(ctx.exception.status, 503)
+            self.assertEqual(ctx.exception.code, "d1_unavailable")
+            self.assertIn("HTTP 503", str(ctx.exception))
+            self.assertIn("d1_unavailable", str(ctx.exception))
+            self.assertNotIn("tok-secret", str(ctx.exception))
+
+    def test_report_status_400_is_payload_error_not_temporary(self):
+        with _Server(fail_code=400, fail_error="unknown field") as srv:
+            cfg = self._cfg(srv.base)
+            status = {"schema": 1, "agent": "TestMuse", "drifts": []}
+            with self.assertRaises(client.ClientError) as ctx:
+                client.report_status(cfg, status, dry_run=False)
+            self.assertEqual(ctx.exception.status, 400)
+            self.assertEqual(ctx.exception.code, "unknown field")
+            self.assertIn("HTTP 400", str(ctx.exception))
 
 
 class TestHttpSendTransport(unittest.TestCase):

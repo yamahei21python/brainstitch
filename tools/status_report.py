@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -35,6 +36,47 @@ DEFAULT_STATE = "~/hooks/state/status-report"
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_RENOTIFY_SEC = 6 * 3600
 _ERROR_MAX_CHARS = 300
+
+
+def _failure_info(exc: Exception) -> dict:
+    """失敗を「一時障害（503/D1）」と「payload不良」等に分類する。"""
+    status = getattr(exc, "status", None)
+    if status is None:
+        m = re.search(r"\bHTTP (\d{3})\b", str(exc))
+        if m:
+            status = int(m.group(1))
+    code = getattr(exc, "code", None)
+    if status == 503:
+        return {"failure_kind": "temporary_unavailable", "temporary": True,
+                "retryable": True, "http_status": 503,
+                "error_code": code or "d1_unavailable"}
+    if isinstance(status, int) and status >= 500:
+        return {"failure_kind": "temporary_unavailable", "temporary": True,
+                "retryable": True, "http_status": status,
+                "error_code": code}
+    if status == 429:
+        return {"failure_kind": "rate_limited", "temporary": True,
+                "retryable": True, "http_status": 429,
+                "error_code": code}
+    if status in (400, 413, 422):
+        return {"failure_kind": "payload_rejected", "temporary": False,
+                "retryable": False, "http_status": status,
+                "error_code": code}
+    if isinstance(status, int) and 400 <= status < 500:
+        return {"failure_kind": "client_error", "temporary": False,
+                "retryable": False, "http_status": status,
+                "error_code": code}
+    # 接続失敗（status の無い network error）は一時障害として既存の
+    # リトライ・連続失敗 wake に乗せる。deploy repo 不在等のローカル
+    # エラーは一時障害に混ぜない。
+    msg = str(exc)
+    if isinstance(exc, ClientError) and (
+            "network error" in msg or "too many redirects" in msg):
+        return {"failure_kind": "temporary_unavailable", "temporary": True,
+                "retryable": True, "http_status": None,
+                "error_code": code}
+    return {"failure_kind": "local_error", "temporary": False,
+            "retryable": False, "http_status": None, "error_code": None}
 
 
 def _read_state(state_dir: Path) -> dict:
@@ -116,6 +158,9 @@ def report_once(cfg, state_dir: Path, now: float | None = None,
         state["consecutive_failures"] = 0
         state.pop("last_error", None)
         state.pop("last_failure_signature", None)
+        state.pop("last_failure_kind", None)
+        state.pop("last_http_status", None)
+        state.pop("last_error_code", None)
         _write_state(state_dir, state)
         return {
             "needs_agent": False,
@@ -130,6 +175,10 @@ def report_once(cfg, state_dir: Path, now: float | None = None,
     except Exception as exc:
         failures += 1
         state["consecutive_failures"] = failures
+        info = _failure_info(exc)
+        state["last_failure_kind"] = info["failure_kind"]
+        state["last_http_status"] = info["http_status"]
+        state["last_error_code"] = info["error_code"]
         error = f"{type(exc).__name__}: {exc}"[:_ERROR_MAX_CHARS]
         state["last_error"] = error
         needs_agent = False
@@ -139,15 +188,21 @@ def report_once(cfg, state_dir: Path, now: float | None = None,
                     or now - last_wake >= renotify_sec):
                 state["last_wake_epoch"] = now
                 needs_agent = True
+            # payload 不良と一時障害で再 wake 抑止の署名を混同しない。
             state["last_failure_signature"] = hashlib.sha256(
-                error.encode("utf-8")).hexdigest()[:16]
+                f"{info['failure_kind']}:{info['http_status']}:"
+                f"{info['error_code']}:{error}".encode("utf-8")).hexdigest()[:16]
         if not dry_run:
             _write_state(state_dir, state)
+        reason = ("status report failed; will retry on next run"
+                  if info["temporary"]
+                  else "status report failed; payload/client error (not a temporary outage)")
         return {
             "needs_agent": needs_agent,
             "action": "failed",
-            "reason": "status report failed; will retry on next run",
+            "reason": reason,
             "error": error,
+            **info,
             "consecutive_failures": failures,
             "failure_threshold": int(failure_threshold),
         }
