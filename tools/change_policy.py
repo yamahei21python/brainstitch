@@ -169,6 +169,10 @@ def lane_for_change(paths: list[str], meta: dict | None) -> str:
 
 def likely_affected_core_keys(paths: list[str], agent_names: list[str]) -> list[str]:
     """変更パスから影響しうる home 固定パス（core key）を推定する。"""
+    from ingest_keys import INGEST_HOME_KEY
+    memory_key = INGEST_HOME_KEY["memory_index"]
+    alignment_key = INGEST_HOME_KEY["alignment_summary"]
+    skills_key = INGEST_HOME_KEY["skills_yaml"]
     keys: set[str] = set()
     for path in paths:
         if path == "USER.md":
@@ -185,11 +189,11 @@ def likely_affected_core_keys(paths: list[str], agent_names: list[str]) -> list[
         elif path.endswith("/USER.md"):
             keys.add("USER.md")
         elif "/memory/sources/" in path or "/memory/topics/" in path:
-            keys.add("MEMORY.md")
+            keys.add(memory_key)
         elif "/alignment/" in path:
-            keys.add("dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md")
-        elif path.endswith("/config/skills.yaml"):
-            keys.add("config/skills.yaml")
+            keys.add(alignment_key)
+        elif path == skills_key or path.endswith("/" + skills_key):
+            keys.add(skills_key)
         elif path.startswith("memory/people/"):
             keys.add("memory/people/INDEX.md")
         elif path.startswith("memory/groups/"):

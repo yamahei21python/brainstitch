@@ -21,7 +21,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from client_core import ClientError, Config, _safe_join, sha256_file  # noqa: E402
-from ingest_keys import is_ingest_home_key  # noqa: E402
+from ingest_keys import (  # noqa: E402
+    SHRINK_GUARD_MIN_BYTES, SHRINK_GUARD_RATIO, is_ingest_home_key,
+)
 
 __all__ = [
     "RepairAction", "plan_repairs", "client_lock_path", "client_lock",
@@ -46,7 +48,10 @@ class RepairAction:
 
 def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairAction]:
     actions: list[RepairAction] = []
-    drift_keys = {(d["kind"], d["target"]) for d in drifts}
+    # home_ahead は home が正本より新しい正常状態。drifts に混在して渡されても
+    # 上書き対象にしない（hash 一致まで ingest 待ち）。
+    drift_keys = {(d["kind"], d["target"]) for d in drifts
+                  if d.get("reason") != "home_ahead"}
 
     for script in desired["scripts"]:
         if ("script", script["path"]) not in drift_keys:
@@ -148,9 +153,9 @@ def plan_repairs(cfg: Config, desired: dict, drifts: list[dict]) -> list[RepairA
                 continue
             elif (is_ingest_home_key(core["key"])
                   and destination.exists()
-                  and destination.stat().st_size >= 1024
+                  and destination.stat().st_size >= SHRINK_GUARD_MIN_BYTES
                   and source.stat().st_size
-                  < destination.stat().st_size * 0.5):
+                  < destination.stat().st_size * SHRINK_GUARD_RATIO):
                 # shrink guard: 痩せた生成物で home を消さない
                 # （link_sync.content_sync と同じ対象・閾値。2026-12-25
                 # alignment_summary / skills_yaml 全agent enabled 化に

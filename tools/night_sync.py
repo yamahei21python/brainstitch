@@ -144,6 +144,7 @@ def pull_ff(repo: Path, agent: str, deploy: bool | None = None) -> dict:
             "head": after[:7]}
 
 
+MEMORY_SOURCE_REL = INGEST_HOME_KEY["memory_index"]
 ALIGNMENT_SOURCE_REL = INGEST_HOME_KEY["alignment_summary"]
 SKILLS_SOURCE_REL = INGEST_HOME_KEY["skills_yaml"]
 
@@ -249,8 +250,8 @@ def memory_ingest_publish(repo: Path, home: Path, agent: str,
       （only_paths=変更 tracked paths。build は classify 対象外だが
       変更一覧として含める）。
     """
-    base = {"path": "MEMORY.md", "do_not_overwrite_home": False}
-    src = home / "MEMORY.md"
+    base = {"path": MEMORY_SOURCE_REL, "do_not_overwrite_home": False}
+    src = home / MEMORY_SOURCE_REL
     if not src.is_file():
         return {**base, "action": "skip-no-source", "needs_agent": True,
                 "do_not_overwrite_home": True,
