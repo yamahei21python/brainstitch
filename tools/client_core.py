@@ -42,7 +42,13 @@ FORBIDDEN_KEYS = {"body", "content", "text", "contents", "file_content", "prompt
 
 
 class ClientError(Exception):
-    pass
+    """クライアント側エラー（HTTP status / worker reason code を保持）。"""
+
+    def __init__(self, message: str, *, status: int | None = None,
+                 code: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
 
 
 __all__ = [
@@ -339,8 +345,22 @@ def _http_json(method: str, url: str, token: str, timeout: float,
     headers.update(sign_headers(method, url, data, token))
     code, _resp_headers, body = _http_send(method, url, headers, data, timeout)
     if code >= 400:
-        raise ClientError(
-            f"{method} {urllib.parse.urlsplit(url).path}: HTTP {code}")
+        # Worker の理由コード（例: d1_unavailable / validation_failed）だけを
+        # 取り出す。本文全体・内部詳細は例外文へ載せない。
+        error_code = None
+        try:
+            parsed_err = json.loads(body.decode("utf-8")) if body else None
+        except (ValueError, UnicodeDecodeError):
+            parsed_err = None
+        if isinstance(parsed_err, dict):
+            raw_code = parsed_err.get("error")
+            if isinstance(raw_code, str) and 0 < len(raw_code) <= 120:
+                error_code = raw_code
+        path_label = urllib.parse.urlsplit(url).path
+        message = f"{method} {path_label}: HTTP {code}"
+        if error_code and all(c.isalnum() or c in "_.:-" for c in error_code):
+            message += f" ({error_code})"
+        raise ClientError(message, status=code, code=error_code)
     try:
         parsed = json.loads(body.decode("utf-8")) if body else {}
     except ValueError as exc:

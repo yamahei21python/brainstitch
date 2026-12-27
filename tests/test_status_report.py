@@ -129,6 +129,69 @@ class StatusReportTest(unittest.TestCase):
         self.assertEqual(out3["action"], "reported")
         self.assertEqual(post3.call_count, 1)
 
+    def test_503_is_temporary_and_retries_with_threshold_wake(self):
+        def unavailable(cfg, status, dry_run):
+            raise ClientError(
+                "POST /v1/status: HTTP 503 (d1_unavailable)",
+                status=503, code="d1_unavailable")
+
+        out1, _ = self._run(_status(), post=unavailable, now=1000.0)
+        self.assertEqual(out1["action"], "failed")
+        self.assertTrue(out1["temporary"])
+        self.assertTrue(out1["retryable"])
+        self.assertEqual(out1["failure_kind"], "temporary_unavailable")
+        self.assertEqual(out1["http_status"], 503)
+        self.assertEqual(out1["error_code"], "d1_unavailable")
+        self.assertIn("will retry", out1["reason"])
+        self.assertEqual(out1["consecutive_failures"], 1)
+        self.assertFalse(out1["needs_agent"])
+
+        out2, _ = self._run(_status(), post=unavailable, now=1300.0)
+        self.assertEqual(out2["consecutive_failures"], 2)
+        self.assertFalse(out2["needs_agent"])
+        out3, _ = self._run(_status(), post=unavailable, now=1600.0)
+        self.assertEqual(out3["consecutive_failures"], 3)
+        self.assertTrue(out3["needs_agent"])
+        state = json.loads((self.state_dir / "status-report.json").read_text())
+        self.assertEqual(state["last_failure_kind"], "temporary_unavailable")
+        self.assertEqual(state["last_error_code"], "d1_unavailable")
+        self.assertEqual(state["last_http_status"], 503)
+
+        # Recovery clears the failure classification and resets counters.
+        out4, _ = self._run(_status(), now=1900.0)
+        self.assertEqual(out4["action"], "reported")
+        self.assertEqual(out4["consecutive_failures"], 0)
+        state = json.loads((self.state_dir / "status-report.json").read_text())
+        self.assertNotIn("last_failure_kind", state)
+        self.assertNotIn("last_error_code", state)
+
+    def test_payload_400_is_not_confused_with_temporary_outage(self):
+        def rejected(cfg, status, dry_run):
+            raise ClientError(
+                "POST /v1/status: HTTP 400 (unknown field)",
+                status=400, code="unknown field")
+
+        out, _ = self._run(_status(), post=rejected, now=1000.0)
+        self.assertEqual(out["action"], "failed")
+        self.assertFalse(out["temporary"])
+        self.assertFalse(out["retryable"])
+        self.assertEqual(out["failure_kind"], "payload_rejected")
+        self.assertEqual(out["http_status"], 400)
+        self.assertEqual(out["error_code"], "unknown field")
+        self.assertIn("payload", out["reason"])
+        self.assertEqual(out["consecutive_failures"], 1)
+        self.assertNotIn("will retry", out["reason"])
+
+    def test_card_error_string_without_status_still_classified_when_http_code_present(self):
+        # 既存の ClientError("HTTP 503") 形（status 属性なし）も一時障害扱い。
+        out, _ = self._run(
+            _status(), post=lambda c, s, dry_run: (_ for _ in ()).throw(
+                ClientError("POST /v1/status: HTTP 503")),
+            now=1000.0)
+        self.assertTrue(out["temporary"])
+        self.assertEqual(out["http_status"], 503)
+        self.assertEqual(out["failure_kind"], "temporary_unavailable")
+
     def test_dry_run_does_not_post_or_write_state(self):
         out, post = self._run(_status(), dry_run=True, now=1000.0)
         self.assertEqual(out["action"], "dry-run")

@@ -112,6 +112,12 @@ HEAD から毎回ローカル生成するため配布待ちは無い。
   （未認証・未知パス含む）には IP 単位の試行制限 `IP_RATE_LIMIT_PER_MIN`
   （既定 120）を認証・body 読込前に適用する（`cf-connecting-ip` 基準）。
 - `GET /v1/desired` は 410 Gone（廃止）。desired には API を使わない。
+- D1 障害時は 503 `d1_unavailable`（内部詳細なし）。IP レート制限の D1
+  失敗も fail-closed で 503。未知パス 404・desired 410 は D1 非依存で先に返す。
+- クライアント（`tools/status_report.py`）は 503 を一時障害
+  （`temporary=true` / `failure_kind=temporary_unavailable`）として既存の
+  リトライ・連続失敗 wake に乗せる。payload 検証の 400 は
+  `failure_kind=payload_rejected`（`temporary=false`）として区別する。
 
 ## 3-c. staging / rollback
 

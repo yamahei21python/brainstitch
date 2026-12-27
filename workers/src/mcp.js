@@ -94,6 +94,9 @@ export async function handleMcpMessage(message, deps) {
         return isNotification ? null : rpcError(id, -32601, `method not found: ${method}`);
     }
   } catch (err) {
+    // D1 障害は HTTP 503 として router 側で返す（JSON-RPC tool error に
+    // 潰さない）。
+    if (err && err.status === 503) throw err;
     // deps 側の業務エラー（権限・検証・未存在）は tool error として返す
     if (method === "tools/call") {
       return rpcResult(id, toolText({ error: String(err?.message ?? err) }, true));
