@@ -318,6 +318,18 @@ class NightSyncSlotTest(unittest.TestCase):
         out = self._run(self._at(21, "12:00"), force=True)
         self.assertEqual(out["action"], "done")
 
+    def test_deploy_dirty_without_calendar_key_does_not_crash(self):
+        # deploy-dirty の早期 return は calendar を持たない形があり、
+        # run_with_slot が result["calendar"] を直接参照すると
+        # KeyError で再試行判定ごと落ちた（2027-01-01/02 night-sync
+        # 2日連続停止）。calendar 欠落でも wake して再試行に回す。
+        self._run(self._at(21, "12:00"))  # baseline
+        dirty = {"pull": {"action": "deploy-dirty", "dirty": ["x"]},
+                 "needs_agent": True, "core_diffs": []}
+        out = self._run(self._at(22, "03:10"), result=dirty)
+        self.assertEqual(out["action"], "retry-pending")
+        self.assertTrue(out["needs_agent"])  # 人手解消が要るので即 wake
+
 
 class VerifyAdoptionTest(unittest.TestCase):
     def _py_wrapper(self, home: Path) -> Path:
