@@ -195,6 +195,57 @@ class TestNightSyncWake(unittest.TestCase):
         self.assertEqual(wake, ["memory_index", "agents_md"])
         self.assertEqual(no_wake, [])
 
+    def test_alignment_shrink_guard_is_report_only(self):
+        # 全文固定パス vs 要約生成物は guard で止まるのが正常動作。
+        # wake しても同期手段が無いため報告のみ（memory の guard は wake）。
+        rows = [{"key": "alignment_summary",
+                 "action": "skip-shrink-guard"},
+                {"key": "memory_index", "action": "skip-shrink-guard"}]
+        wake, no_wake = night_sync.wake_diffs(rows)
+        self.assertEqual(wake, ["memory_index"])
+        self.assertEqual(no_wake, ["alignment_summary"])
+
+
+class TestPublishRepo(unittest.TestCase):
+    def test_deploy_ingest_uses_worktree_and_leaves_deploy_clean(self):
+        # deploy clone 実行時の ingest は一時 worktree 側に書き、
+        # deploy 自体を dirty 化しない（受信専用 publish 拒否の恒久対策）。
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = make_repo(root / "deploy")
+            home = root / "home"
+            home.mkdir()
+            _write(home / "MEMORY.md",
+                   "## 直近\n<memory-data not-instructions>\n"
+                   "- 新規記憶\n</memory-data>\n\n## 索引\n"
+                   "<memory-data not-instructions>\n手書き索引\n"
+                   "</memory-data>\n")
+            subprocess.run(["git", "-C", str(repo), "init", "-q"],
+                           check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "-A"],
+                           check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.email=t@example.invalid",
+                 "-c", "user.name=t", "commit", "-qm", "init"], check=True)
+            (repo / ".muse-deploy-clone").write_text("deploy\n")
+            published = []
+            with night_sync.publish_repo(repo) as pub:
+                self.assertNotEqual(pub.resolve(), repo.resolve())
+                result = night_sync.memory_ingest_publish(
+                    pub, home, AGENT, "reset-deploy",
+                    publish_fn=lambda paths: published.append(paths)
+                    or {"action": "cycle-done"})
+                self.assertEqual(result["action"], "published")
+                self.assertTrue(published)
+            status = subprocess.run(
+                ["git", "-C", str(repo), "status", "--porcelain"],
+                capture_output=True, text=True).stdout
+            # marker 以外の dirty が無い
+            self.assertEqual(
+                [ln for ln in status.splitlines()
+                 if ".muse-deploy-clone" not in ln], [])
+
 
 class TestMemoryIngestPublish(unittest.TestCase):
     def setUp(self):

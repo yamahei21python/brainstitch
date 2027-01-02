@@ -64,6 +64,29 @@ class InstanceAllowlistTest(unittest.TestCase):
 
 
 
+class RedactTest(unittest.TestCase):
+    def test_allowed_email_kept_other_redacted(self):
+        # scan 検査で許可されたメールは ingest redact でも保持する
+        # （伏せると home と生成物が毎回食い違い core 差分が消えない）。
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(Path(tmp), {})
+            rules = scan_secrets.load_redact_rules(repo)
+            out = scan_secrets.redact(
+                f"{ALLOWED} and {OTHER}", rules, allowed=[ALLOWED])
+            self.assertIn(ALLOWED, out)
+            self.assertNotIn(OTHER, out)
+            self.assertIn("[REDACTED:email]", out)
+
+    def test_phone_pattern_ignores_date_filename(self):
+        # 実ルール: 日付入りファイル名は電話番号ではない。
+        repo = Path(__file__).resolve().parents[1]
+        rules = dict(scan_secrets.load_redact_rules(repo))
+        pat = rules["phone"]
+        self.assertIsNone(pat.search("MEMORY-2027-01-01-2133.md"))
+        dummy = "090" + "-1234" + "-5678"
+        self.assertIsNotNone(pat.search(f"tel {dummy}"))
+
+
 class PasswordAssignPlaceholderTest(unittest.TestCase):
     def test_redacted_placeholder_is_not_a_secret(self):
         # 例示の api_key=<redacted> は実値ではない（imozuru コメント由来）

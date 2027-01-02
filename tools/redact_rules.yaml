@@ -3,7 +3,9 @@ rules:
   - type: email
     pattern: "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
   - type: phone
-    pattern: "\\b0\\d{1,4}-\\d{1,4}-\\d{3,4}\\b"
+    # 直前が数字/ハイフンの列（日付入りファイル名等）は
+    # 電話番号ではないため除外する
+    pattern: "(?<![\\d-])0\\d{1,4}-\\d{1,4}-\\d{3,4}\\b"
   - type: card
     pattern: "\\b(?:\\d[ -]?){15,16}\\b"
   - type: long_id

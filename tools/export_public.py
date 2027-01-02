@@ -113,8 +113,9 @@ _PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
     ("labeled_id", re.compile(
         r"(?i)\b(?:app|installation|client|account|user|chat|channel)[_-]?id"
         r"\s*[:=]\s*['\"]?\d{4,}")),
-    # 日本の電話番号らしい形
-    ("phone", re.compile(r"\b0\d{1,4}-\d{1,4}-\d{3,4}\b")),
+    # 日本の電話番号らしい形（直前が数字/ハイフンの日付列は除外。
+    # redact_rules.yaml の phone と同形に保つ）
+    ("phone", re.compile(r"(?<![\d-])0\d{1,4}-\d{1,4}-\d{3,4}\b")),
     # 正規表現エスケープ形メール（sanitize の置換をすり抜ける形）
     ("escaped_email", re.compile(
         r"[A-Za-z0-9._%+-]+(?:\\@|@)[A-Za-z0-9-]+(?:\\\.[A-Za-z0-9-]+)+"
