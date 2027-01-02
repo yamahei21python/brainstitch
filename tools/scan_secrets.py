@@ -91,9 +91,26 @@ def load_redact_rules(repo: Path):
     return [(r["type"], re.compile(r["pattern"])) for r in data.get("rules") or []]
 
 
-def redact(text: str, rules) -> str:
+def redact(text: str, rules, allowed: list[str] | None = None) -> str:
+    """PII パターンを伏せる。allowed（許可メール・@domain）は保持する。
+
+    scan_repo の PII 検査は許可メールを除外するのに ingest redact が
+    伏せると、home と生成物が毎回食い違い core 差分が消えない。
+    """
+    protected: list[str] = []
+
+    def _protect(m: re.Match) -> str:
+        protected.append(m.group(0))
+        return f"\x00{len(protected) - 1}\x00"
+
+    for a in allowed or []:
+        pat = (r"[A-Za-z0-9._%+-]+" + re.escape(a)) if a.startswith("@") \
+            else re.escape(a)
+        text = re.sub(pat, _protect, text)
     for typ, pat in rules:
         text = pat.sub(f"[REDACTED:{typ}]", text)
+    for i, value in enumerate(protected):
+        text = text.replace(f"\x00{i}\x00", value)
     return text
 
 

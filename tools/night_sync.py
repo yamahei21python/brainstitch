@@ -71,10 +71,25 @@ WAKE_EXCLUDED_KEYS: set[str] = set()
 
 
 def wake_diffs(rows: list[dict]) -> tuple[list[str], list[str]]:
-    """差分行を (wake 対象, 報告のみ) に分ける純関数。"""
-    diffs = [r["key"] for r in rows if r.get("action") in DIFF_ACTIONS]
-    return ([k for k in diffs if k not in WAKE_EXCLUDED_KEYS],
-            [k for k in diffs if k in WAKE_EXCLUDED_KEYS])
+    """差分行を (wake 対象, 報告のみ) に分ける純関数。
+
+    alignment_summary の skip-shrink-guard は報告のみ: 固定パスは
+    夜間job生成の全文、生成物は要約（SUMMARY.source.md）で、guard が
+    上書きを止めるのが正常動作。wake しても agent に同期手段が無く
+    （全文を要約で消すか要約を全文で消すかしかない）、全文の
+    home→repo 追随は alignment_publish（ingest 先行）が担う。
+    """
+    wake, no_wake = [], []
+    for r in rows:
+        if r.get("action") not in DIFF_ACTIONS:
+            continue
+        if r["key"] in WAKE_EXCLUDED_KEYS or (
+                r["key"] == "alignment_summary"
+                and r.get("action") == "skip-shrink-guard"):
+            no_wake.append(r["key"])
+        else:
+            wake.append(r["key"])
+    return wake, no_wake
 HOOK_ID = "muse-brain-night-sync"
 STATE_NAME = "night-sync-state.json"
 LEGACY_SLOT_NAME = "last-slot"
@@ -144,6 +159,49 @@ def pull_ff(repo: Path, agent: str, deploy: bool | None = None) -> dict:
             "head": after[:7]}
 
 
+# pull 後 HEAD が remote main と一致している action（ingest/publish 可）。
+# reset-deploy も reset 直後で HEAD=remote main のため clean。
+CLEAN_PULL_ACTIONS = {"pulled", "up-to-date", "reset-deploy"}
+
+
+def publish_repo(repo: Path):
+    """ingest/publish 先 clone を返す context manager。
+
+    deploy clone は受信専用で sync_daemon が publish を拒否するため、
+    deploy 実行時は deploy HEAD（=remote main）起点の一時 worktree で
+    ingest/publish する。authoring clone は使わない（既存 dirty・
+    behind を巻き込まない）。worktree は終了時に必ず除去し、deploy
+    clone 自体は dirty 化しない。authoring clone 実行時はそのまま使う。
+    """
+    import contextlib
+    import shutil
+    import tempfile
+    from repo_paths import is_deploy_clone
+
+    @contextlib.contextmanager
+    def _ctx():
+        if not is_deploy_clone(repo):
+            yield repo
+            return
+        tmp = Path(tempfile.mkdtemp(prefix="muse-brain-publish-"))
+        wt = tmp / "wt"
+        r = git_run(repo, "worktree", "add", "--detach", "-q",
+                    str(wt), "HEAD")
+        if r.returncode != 0:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError(
+                "publish worktree 作成失敗: "
+                + (r.stderr or "").strip()[-300:])
+        try:
+            yield wt
+        finally:
+            git_run(repo, "worktree", "remove", "--force", str(wt))
+            git_run(repo, "worktree", "prune")
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    return _ctx()
+
+
 MEMORY_SOURCE_REL = INGEST_HOME_KEY["memory_index"]
 ALIGNMENT_SOURCE_REL = INGEST_HOME_KEY["alignment_summary"]
 SKILLS_SOURCE_REL = INGEST_HOME_KEY["skills_yaml"]
@@ -167,7 +225,7 @@ def _home_publish(repo: Path, home: Path, agent: str, pull_action: str,
     data = src.read_bytes()
     if dest.is_file() and dest.read_bytes() == data:
         return {"action": "ok", "path": dest_rel}
-    if pull_action not in {"pulled", "up-to-date"}:
+    if pull_action not in CLEAN_PULL_ACTIONS:
         return {"action": "skip-pull-not-clean", "path": dest_rel,
                 "pull_action": pull_action, "needs_agent": True}
     import postprocess
@@ -260,7 +318,7 @@ def memory_ingest_publish(repo: Path, home: Path, agent: str,
     build = repo / f"build/MEMORY.{agent}.md"
     if build.is_file() and build.read_bytes() == data:
         return {**base, "action": "ok", "needs_agent": False}
-    if pull_action not in {"pulled", "up-to-date"}:
+    if pull_action not in CLEAN_PULL_ACTIONS:
         return {**base, "action": "skip-pull-not-clean",
                 "pull_action": pull_action, "needs_agent": True,
                 "do_not_overwrite_home": True,
@@ -353,17 +411,25 @@ def night_sync(repo: Path, home: Path, agent: str,
                                              today=today)
         return result
     # ingest → render → core diff 検知の順序（home 新規記憶を先に取り込む）
-    result["memory"] = memory_ingest_publish(
-        repo, home, agent, result["pull"]["action"])
-    # alignment も ingest 先行: render/heal より前に home 全文を取り込む。
-    # 後回しだと古い生成物で新しい home を巻き戻す経路が残る。
-    result["alignment"] = alignment_publish(
-        repo, home, agent, result["pull"]["action"])
-    # skills も ingest 先行（home→repo 継続 publish、#129）。
-    # render/heal/core 差分検知より前に取り込み、古い repo 側で
-    # runtime 書込の home を巻き戻す経路を残さない。
-    result["skills"] = skills_publish(
-        repo, home, agent, result["pull"]["action"])
+    # deploy clone 実行時は一時 publish worktree で ingest/publish し、
+    # deploy 自体を dirty 化しない（publish_repo 参照）。
+    with publish_repo(repo) as pub_repo:
+        result["memory"] = memory_ingest_publish(
+            pub_repo, home, agent, result["pull"]["action"])
+        # alignment も ingest 先行: render/heal より前に home 全文を
+        # 取り込む。後回しだと古い生成物で新しい home を巻き戻す。
+        result["alignment"] = alignment_publish(
+            pub_repo, home, agent, result["pull"]["action"])
+        # skills も ingest 先行（home→repo 継続 publish、#129）。
+        # render/heal/core 差分検知より前に取り込み、古い repo 側で
+        # runtime 書込の home を巻き戻す経路を残さない。
+        result["skills"] = skills_publish(
+            pub_repo, home, agent, result["pull"]["action"])
+    if do_pull and any(result[k].get("action") == "published"
+                       for k in ("memory", "alignment", "skills")):
+        # publish で remote main が進んだ分を deploy へ取り込んでから
+        # render/core 差分検知する（古い生成物で差分を誤検知しない）。
+        result["pull_after_publish"] = pull_ff(repo, agent)
     link_mod.render(repo, agent)
     result["heal"] = link_mod.heal(repo, home, agent)
     # コアファイルは enabled 状態によらず差分だけ検知（書込は agent）

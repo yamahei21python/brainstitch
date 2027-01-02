@@ -242,6 +242,15 @@ situation 別に集約してルール化候補 Issue を起票する
   `agents/<agent>/alignment/SYNTHESIS.md`、skills は
   `~/config/skills.yaml` → `agents/<agent>/config/skills.yaml`。
   blocked / pull not clean 時は needs_agent で wake する。
+- deploy clone 実行時の ingest/publish: deploy は受信専用で
+  sync_daemon が publish を拒否するため、deploy HEAD
+  （=remote main）起点の一時 worktree で ingest/scoped publish し、
+  終了時に除去する。authoring clone の dirty/behind は巻き込まない。
+  publish 後は deploy を再 pull してから render/core 差分検知する。
+  pull action `reset-deploy` も HEAD=remote main のため clean 扱い。
+- alignment_summary の shrink guard は正常動作（全文固定パス vs
+  要約生成物）のため core 差分では報告のみで wake しない。全文の
+  home→repo 追随は alignment ingest 先行が担う。
 - 活動記録漏れ検知: 当日の decisions/ 記録があるのに、instance側で
   定義した活動記録先へ未記録（index で確認できない場合含む）なら
   agent を wake し、成果を1件記録させる。手続きだけの日は記録不要のため、

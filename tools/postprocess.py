@@ -16,7 +16,9 @@ from brain_common import atomic_write, sha256_bytes  # noqa: E402
 from link import (  # noqa: E402
     INDEX_CAP, RECENT_CAP, fence, render, select_units, truncate_bytes,
 )
-from scan_secrets import TOKEN_PATTERNS, load_redact_rules, redact  # noqa: E402
+from scan_secrets import (  # noqa: E402
+    TOKEN_PATTERNS, allowed_emails, load_redact_rules, redact,
+)
 from ingest_keys import (  # noqa: E402
     SHRINK_GUARD_MIN_BYTES, SHRINK_GUARD_RATIO,
 )
@@ -112,7 +114,7 @@ def ingest(repo: Path, agent: str, kind: str, content: bytes,
         if pat.search(text):
             raise ValueError(f"secret[{name}] detected; archive aborted")
     rules = load_redact_rules(repo)
-    text = redact(text, rules)
+    text = redact(text, rules, allowed=allowed_emails(repo))
     if kind in ARCHIVE_PATHS:
         archive = repo / ARCHIVE_PATHS[kind].format(agent=agent)
         if archive.is_file():
