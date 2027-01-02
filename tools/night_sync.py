@@ -346,6 +346,11 @@ def night_sync(repo: Path, home: Path, agent: str,
     if result["pull"].get("action") == "deploy-dirty":
         result["needs_agent"] = True
         result["core_diffs"] = []
+        # calendar 確認は dirty でも実行する（run_with_slot 側が
+        # result["calendar"] を参照するため、欠けると KeyError で
+        # 再試行判定ごと落ちる）。
+        result["calendar"] = calendar_status(repo, home, agent,
+                                             today=today)
         return result
     # ingest → render → core diff 検知の順序（home 新規記憶を先に取り込む）
     result["memory"] = memory_ingest_publish(
@@ -553,8 +558,10 @@ def run_with_slot(repo: Path, home: Path, agent: str, state_dir: Path,
         })
         # 再試行待ちの間は wake しない（毎poll起床を防ぐ）。
         # ただし deploy-dirty は人手の解消が必要なので即 wake する。
-        result["needs_agent"] = bool(final) or bool(result["core_diffs"]) \
-            or result["calendar"]["missing_suspected"] \
+        result["needs_agent"] = bool(final) \
+            or bool(result.get("core_diffs")) \
+            or bool((result.get("calendar") or {})
+                    .get("missing_suspected")) \
             or pull_action == "deploy-dirty"
         result["retry_pending"] = not final
         result["action"] = "failed" if final else "retry-pending"
